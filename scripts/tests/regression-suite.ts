@@ -1195,9 +1195,9 @@ async function runRegressionSuite() {
     getEffectiveTherapists,
   } = require("../../src/lib/server/cms");
 
-  await test("Site content reflects two-line AURO Perfect Vision hero heading, 10:30 AM – 8:30 PM IST hours, and updated doctor profiles", async () => {
+  await test("Site content reflects two-line Auro Perfect Vision hero heading, 10:30 AM – 8:30 PM IST hours, and updated doctor profiles", async () => {
     const content = await getEffectiveSiteContent();
-    assert(content.heroHeadline.includes("AURO Perfect Vision"), "Hero headline must preserve uppercase AURO");
+    assert(content.heroHeadline.includes("Auro Perfect Vision"), "Hero headline must use title-case Auro Perfect Vision");
     assert(content.heroHeadline.includes("Centre for Integral Vision"));
     assert(content.openingHours?.includes("10:30 AM") && content.openingHours?.includes("8:30 PM"));
 

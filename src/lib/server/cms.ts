@@ -122,7 +122,7 @@ export { DEFAULT_HERO_CAROUSEL_SLIDES };
 export type { SiteContent };
 
 const DEFAULT_SITE_CONTENT: SiteContent = {
-  heroHeadline: "AURO Perfect Vision\nCentre for Integral Vision",
+  heroHeadline: "Auro Perfect Vision\nCentre for Integral Vision",
   heroSubtitle:
     "Experience comprehensive eye care, personalised vision therapy, myopia management, specialty contact lenses and holistic eye wellness at Auro Perfect Vision (APV), Pondicherry.",
   heroImageUrl:
@@ -508,7 +508,7 @@ export async function getEffectiveSiteContent(): Promise<SiteContent> {
             "auro perfect vision centre for integral vision";
         const normalizedHeadline = isLegacyHeadline
           ? DEFAULT_SITE_CONTENT.heroHeadline
-          : rawDbHeadline.replace(/\bAuro Perfect Vision\b/g, "AURO Perfect Vision");
+          : rawDbHeadline.replace(/\bAURO Perfect Vision\b/g, "Auro Perfect Vision");
         const normalizedHours =
           !dbContent.openingHours ||
           (dbContent.openingHours.includes("9:00 AM") && dbContent.openingHours.includes("5:30 PM"))

@@ -38,8 +38,8 @@ export function Hero({ siteContent }: HeroProps) {
     rawHeadline.replace(/\s+/g, " ").toLowerCase() ===
       "auro perfect vision centre for integral vision";
   const headline = isLegacyDefaultHeadline
-    ? "AURO Perfect Vision\nCentre for Integral Vision"
-    : rawHeadline.replace(/\bAuro Perfect Vision\b/g, "AURO Perfect Vision");
+    ? "Auro Perfect Vision\nCentre for Integral Vision"
+    : rawHeadline.replace(/\bAURO Perfect Vision\b/g, "Auro Perfect Vision");
   const subtitle =
     siteContent?.heroSubtitle ||
     "Experience comprehensive eye care, personalised vision therapy, myopia management, specialty contact lenses and holistic eye wellness at Auro Perfect Vision (APV), Pondicherry.";
@@ -55,19 +55,24 @@ export function Hero({ siteContent }: HeroProps) {
   const secondaryCta = siteContent?.heroSecondaryCtaLabel || "Explore Therapies";
   const secondaryCtaLink = siteContent?.secondaryCtaLink || "/therapies";
 
-  // Format headline cleanly: Line 1 keeps brand gradient, Line 2 stays dark charcoal
+  // Format headline: Line 1 keeps purple-to-orange gradient fitted tightly to text, Line 2 stays dark charcoal/black
   const renderDynamicHeadline = (text: string) => {
     const normalized = text.trim();
+    const gradientClass =
+      "w-fit max-w-full text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-[#8E3A78] to-brand-orange";
+
     if (normalized.includes("\n")) {
       const [line1, ...rest] = normalized.split(/\r?\n/).filter(Boolean);
       const line2 = rest.join(" ");
       return (
         <>
-          <span className="block lg:whitespace-nowrap text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
+          <span
+            className={`block lg:whitespace-nowrap text-[1.25em] leading-[1.06] ${gradientClass}`}
+          >
             {line1}
           </span>
           {line2 && (
-            <span className="block lg:whitespace-nowrap text-brand-charcoal mt-1">
+            <span className="block lg:whitespace-nowrap text-brand-charcoal mt-1.5">
               {line2}
             </span>
           )}
@@ -79,9 +84,7 @@ export function Hero({ siteContent }: HeroProps) {
     if (parts.length > 1) {
       return (
         <>
-          <span className="block text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
-            {parts[0]}
-          </span>
+          <span className={`block ${gradientClass}`}>{parts[0]}</span>
           <span className="block text-brand-charcoal mt-1">
             {parts.slice(1).join(" ")}
           </span>
@@ -94,7 +97,7 @@ export function Hero({ siteContent }: HeroProps) {
       const mid = Math.ceil(words.length / 2);
       return (
         <>
-          <span className="block text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
+          <span className={`block ${gradientClass}`}>
             {words.slice(0, mid).join(" ")}
           </span>
           <span className="block text-brand-charcoal mt-1">
@@ -104,11 +107,7 @@ export function Hero({ siteContent }: HeroProps) {
       );
     }
 
-    return (
-      <span className="block text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
-        {normalized}
-      </span>
-    );
+    return <span className={`block ${gradientClass}`}>{normalized}</span>;
   };
 
   return (

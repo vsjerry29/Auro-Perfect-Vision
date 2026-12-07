@@ -2,34 +2,24 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, Eye, Sun, Sparkles, CheckCircle2 } from "lucide-react";
+import Image from "next/image";
+import { ArrowRight, Eye, CheckCircle2 } from "lucide-react";
 
 export function MethodologyPerspective() {
   return (
-    <section className="py-16 lg:py-24 bg-brand-lavender/50 border-b border-brand-gray overflow-hidden">
+    <section className="py-16 lg:py-24 bg-brand-lavender/50 border-b border-brand-gray">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-          {/* Left Column: Visual Photography Stack */}
-          <div className="lg:col-span-6 relative">
-            <div className="relative mx-auto max-w-md lg:max-w-none">
-              <div className="relative aspect-[4/3] sm:aspect-[16/11] rounded-3xl overflow-hidden shadow-elevated border-4 border-white bg-brand-gray">
-                <img
-                  src="https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=1200&q=80"
-                  alt="Clear conscious eye focus and ocular relaxation"
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                />
-              </div>
-
-              {/* Inset Photo Overlap */}
-              <div className="hidden sm:block absolute -bottom-6 -right-6 w-52 h-40 rounded-2xl overflow-hidden shadow-elevated border-4 border-white">
-                <img
-                  src="https://images.unsplash.com/photo-1545205597-3d9d02c29597?auto=format&fit=crop&w=600&q=80"
-                  alt="Eye yoga palming technique"
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                />
-              </div>
+          {/* Left Column: Single Well-Composed Eye-Care Photograph */}
+          <div className="lg:col-span-6 w-full">
+            <div className="relative mx-auto w-full max-w-xl lg:max-w-none aspect-[4/3] rounded-3xl overflow-hidden shadow-elevated border-4 border-white bg-brand-gray">
+              <Image
+                src="/images/methodology-eye-care.webp"
+                alt="Vision care specialist adjusting a trial lens frame during a comprehensive eye examination at Auro Perfect Vision"
+                fill
+                sizes="(max-width: 1023px) 100vw, 50vw"
+                className="object-cover object-center"
+              />
             </div>
           </div>
 

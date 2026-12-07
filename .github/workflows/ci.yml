@@ -65,7 +65,7 @@ jobs:
 
           curl -fsS http://127.0.0.1:3100/api/health > /dev/null
           HOME_HTML=$(curl -fsS http://127.0.0.1:3100/)
-          echo "$HOME_HTML" | grep -q "AURO Perfect Vision"
+          echo "$HOME_HTML" | grep -qi "Auro Perfect Vision"
           curl -fsS http://127.0.0.1:3100/book | grep -q "Book an Appointment"
           curl -fsS http://127.0.0.1:3100/book/eye-yoga | grep -q "Reserve:"
           echo "Production startup smoke test passed."
