@@ -710,6 +710,147 @@ Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.`;
   };
 }
 
+export function renderGeneralAppointmentAdminEmail(data: {
+  reference: string;
+  name: string;
+  phone: string;
+  email: string;
+  visitPurpose: string;
+  preferredDate?: string;
+  preferredTime?: string;
+  message?: string;
+}): { html: string; text: string } {
+  const prefDate = data.preferredDate || "Not specified";
+  const prefTime = data.preferredTime || "Not specified";
+  const notes = data.message || "None provided";
+
+  const htmlContent = `
+    <h2 style="font-family: Georgia, serif; font-size: 20px; color: #2C2621; margin-top: 0;">General Appointment Request</h2>
+    <p>A visitor has submitted a general appointment request from <code>/book</code>. Please contact them to confirm clinic scheduling.</p>
+
+    <div class="meta-box">
+      <div class="meta-row">
+        <span class="meta-label">Reference</span>
+        <span class="meta-value"><strong>${escapeHtml(data.reference)}</strong></span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Request Type</span>
+        <span class="meta-value">General Appointment Request</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Full Name</span>
+        <span class="meta-value">${escapeHtml(data.name)}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Mobile Number</span>
+        <span class="meta-value">${escapeHtml(data.phone)}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Email Address</span>
+        <span class="meta-value">${escapeHtml(data.email)}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Visit Purpose</span>
+        <span class="meta-value">${escapeHtml(data.visitPurpose)}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Preferred Date</span>
+        <span class="meta-value">${escapeHtml(prefDate)}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Preferred Time</span>
+        <span class="meta-value">${escapeHtml(prefTime)}</span>
+      </div>
+    </div>
+
+    <div style="background: #FDFBF7; border: 1px solid #E5DFD5; border-radius: 6px; padding: 14px 16px; margin: 16px 0;">
+      <strong style="font-size: 13px; color: #6B3FA0;">Visitor Notes / Message:</strong>
+      <p style="margin: 8px 0 0 0; white-space: pre-wrap;">${escapeHtml(notes)}</p>
+    </div>
+
+    <p style="font-size: 12px; color: #7B7268;">Reply directly to this email to reach ${escapeHtml(data.name)} (${escapeHtml(data.email)}), or manage this request in Admin CRM &gt; Inquiries.</p>
+  `;
+
+  const textContent = `GENERAL APPOINTMENT REQUEST [${data.reference}]
+
+Full Name: ${data.name}
+Mobile Number: ${data.phone}
+Email Address: ${data.email}
+Visit Purpose: ${data.visitPurpose}
+Preferred Date: ${prefDate}
+Preferred Time: ${prefTime}
+
+Message:
+${notes}`;
+
+  return {
+    html: baseEmailWrapper(`General Appointment Request [${data.reference}] — ${data.name}`, htmlContent),
+    text: textContent,
+  };
+}
+
+export function renderGeneralAppointmentClientEmail(data: {
+  reference: string;
+  name: string;
+  visitPurpose: string;
+  preferredDate?: string;
+  preferredTime?: string;
+}): { html: string; text: string } {
+  const prefDate = data.preferredDate || "To be coordinated";
+  const prefTime = data.preferredTime || "To be coordinated";
+
+  const htmlContent = `
+    <h2 style="font-family: Georgia, serif; font-size: 20px; color: #2C2621; margin-top: 0;">Appointment Request Received</h2>
+    <p>Dear ${escapeHtml(data.name)},</p>
+    <p>Thank you. Our team at <strong>Auro Perfect Vision (APV)</strong> has received your request and will contact you to confirm your appointment.</p>
+
+    <div class="meta-box">
+      <div class="meta-row">
+        <span class="meta-label">Reference Number</span>
+        <span class="meta-value"><strong>${escapeHtml(data.reference)}</strong></span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Visit Purpose</span>
+        <span class="meta-value">${escapeHtml(data.visitPurpose)}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Preferred Date</span>
+        <span class="meta-value">${escapeHtml(prefDate)}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Preferred Time</span>
+        <span class="meta-value">${escapeHtml(prefTime)}</span>
+      </div>
+    </div>
+
+    <p style="font-size: 13px; color: #7B7268;">
+      <strong>Clinic Hours:</strong> Monday – Saturday: 10:30 AM – 8:30 PM IST (Closed Sundays)<br/>
+      <strong>Phone:</strong> +91 94897 63451<br/>
+      <strong>Address:</strong> Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.
+    </p>
+  `;
+
+  const textContent = `Dear ${data.name},
+
+Appointment Request Received (${data.reference})
+
+Thank you. Our team has received your request and will contact you to confirm your appointment.
+
+Visit Purpose: ${data.visitPurpose}
+Preferred Date: ${prefDate}
+Preferred Time: ${prefTime}
+
+Auro Perfect Vision (APV)
+Clinic Hours: Monday – Saturday: 10:30 AM – 8:30 PM IST (Closed Sundays)
+Phone: +91 94897 63451
+Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.`;
+
+  return {
+    html: baseEmailWrapper(`Appointment Request Received [${data.reference}] — Auro Perfect Vision`, htmlContent),
+    text: textContent,
+  };
+}
+
 /**
  * 7. TEST EMAIL
  */

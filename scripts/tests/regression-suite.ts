@@ -1182,6 +1182,88 @@ async function runRegressionSuite() {
     assert.strictEqual(adminLog.recipient, "auroperfectvision@gmail.com");
   });
 
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log("\nSECTION 9: GENERAL APPOINTMENT REQUEST FORM, HOURS & DOCTORS");
+  // ───────────────────────────────────────────────────────────────────────────
+
+  const {
+    POST: postContactOrAppointmentHandler,
+  } = require("../../src/app/api/public/contact/route");
+  const { getEffectiveInquiries } = require("../../src/lib/server/crm");
+  const {
+    getEffectiveSiteContent,
+    getEffectiveTherapists,
+  } = require("../../src/lib/server/cms");
+
+  await test("Site content reflects two-line hero heading, 10:30 AM – 8:30 PM IST hours, and updated doctor profiles", async () => {
+    const content = await getEffectiveSiteContent();
+    assert(content.heroHeadline.includes("Auro Perfect Vision"));
+    assert(content.heroHeadline.includes("Centre for Integral Vision"));
+    assert(content.openingHours?.includes("10:30 AM") && content.openingHours?.includes("8:30 PM"));
+
+    const doctors = await getEffectiveTherapists(false);
+    const names = doctors.map((d: any) => d.displayName);
+    assert(names.includes("Dr. Prashant"), "Dr. Prashant must be published");
+    assert(names.includes("Dr. Kavitha"), "Dr. Kavitha must be published");
+    assert(doctors.every((d: any) => d.roleTitle === "Senior Ophthalmologist"));
+  });
+
+  await test("General Appointment Request (/book) validates required fields, persists to CRM inquiries, and logs admin + customer emails", async () => {
+    const invalidRes = await postContactOrAppointmentHandler(
+      new Request("http://localhost/api/public/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestType: "general_appointment",
+          name: "A",
+          phone: "123",
+          email: "bad-email",
+        }),
+      })
+    );
+    assert.strictEqual(invalidRes.status, 400);
+
+    const uniqueEmail = `general.appt.${Date.now()}@example.com`;
+    const validRes = await postContactOrAppointmentHandler(
+      new Request("http://localhost/api/public/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestType: "general_appointment",
+          name: "Meenakshi Sundaram",
+          phone: "+91 9876543210",
+          email: uniqueEmail,
+          visitPurpose: "General Eye Check-up",
+          preferredDate: "2026-12-18",
+          preferredTime: "Morning (10:30 AM – 1:30 PM)",
+          message: "Annual routine check-up requested.",
+        }),
+      })
+    );
+    assert.strictEqual(validRes.status, 200);
+    const body = await validRes.json();
+    assert.strictEqual(body.success, true);
+    assert(body.reference && body.reference.startsWith("INQ-"));
+
+    const allInquiries = await getEffectiveInquiries();
+    const persisted = allInquiries.find((i: any) => i.reference === body.reference);
+    assert(persisted, "General appointment request must persist in CRM inquiries");
+    assert.strictEqual(persisted.category, "General Appointment Request");
+    assert(persisted.subject.includes("General Appointment Request"));
+
+    const emailLogs = await getRecentEmailLogs(30);
+    const adminAlert = emailLogs.find(
+      (l: any) =>
+        l.template_key === "general_appointment_admin" &&
+        l.recipient === "auroperfectvision@gmail.com"
+    );
+    const clientAck = emailLogs.find(
+      (l: any) => l.template_key === "general_appointment_client" && l.recipient === uniqueEmail
+    );
+    assert(adminAlert, "Admin alert email log must be recorded");
+    assert(clientAck, "Customer acknowledgment email log must be recorded");
+  });
+
   console.log("\n========================================================");
   console.log(`  REGRESSION SUITE COMPLETED: ${passedTests}/${totalTests} TESTS PASSED`);
   if (failedTests.length > 0) {

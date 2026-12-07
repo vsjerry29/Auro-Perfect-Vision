@@ -257,6 +257,7 @@ export default function CrmInquiriesPage() {
             className="text-xs bg-ivory border border-ink-border rounded-lg px-3 py-2 text-ink focus:outline-none"
           >
             <option value="all">All Categories</option>
+            <option value="General Appointment Request">General Appointment Request</option>
             <option value="General Inquiry">General Inquiry</option>
             <option value="Natural Vision Therapy">Natural Vision Therapy</option>
             <option value="Digital Eye Strain">Digital Eye Strain</option>

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentStaffSession } from "@/lib/server/auth";
-import { getAllInquiries, saveInquiry, updateInquiryStage } from "@/lib/server/crm";
+import {
+  getEffectiveInquiries,
+  saveInquiryPersistent,
+  updateInquiryStage,
+} from "@/lib/server/crm";
 
 export async function GET(request: Request) {
   const session = await getCurrentStaffSession();
@@ -12,7 +16,7 @@ export async function GET(request: Request) {
   const stage = searchParams.get("stage") || undefined;
   const search = searchParams.get("search") || undefined;
 
-  const inquiries = getAllInquiries({ stage, search });
+  const inquiries = await getEffectiveInquiries({ stage, search });
   return NextResponse.json({ inquiries });
 }
 
@@ -28,7 +32,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Missing required inquiry fields" }, { status: 400 });
     }
 
-    const saved = saveInquiry(body, { id: session.userId, fullName: session.fullName });
+    const saved = await saveInquiryPersistent(body, {
+      id: session.userId,
+      fullName: session.fullName,
+    });
     return NextResponse.json({ success: true, inquiry: saved });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to save inquiry" }, { status: 500 });
@@ -58,11 +65,11 @@ export async function PUT(request: Request) {
       return NextResponse.json({ success: true, inquiry: updated });
     }
 
-    const inquiries = getAllInquiries();
+    const inquiries = await getEffectiveInquiries();
     const target = inquiries.find((i) => i.id === id);
     if (!target) return NextResponse.json({ error: "Inquiry not found" }, { status: 404 });
 
-    const updated = saveInquiry(
+    const updated = await saveInquiryPersistent(
       {
         ...target,
         assignedStaffId: assignedStaffId !== undefined ? assignedStaffId : target.assignedStaffId,

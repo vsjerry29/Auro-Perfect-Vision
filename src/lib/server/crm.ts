@@ -577,6 +577,45 @@ export function getAllInquiries(options?: { stage?: string; search?: string }): 
   return inquiries;
 }
 
+export async function getEffectiveInquiries(options?: {
+  stage?: string;
+  search?: string;
+}): Promise<CrmInquiry[]> {
+  if (isMySQLConfigured()) {
+    try {
+      let inquiries = await db.dbGetAllInquiries();
+      if (options?.stage && options.stage !== "all") {
+        inquiries = inquiries.filter((i) => i.stage === options.stage);
+      }
+      if (options?.search) {
+        const q = options.search.toLowerCase().trim();
+        inquiries = inquiries.filter(
+          (i) =>
+            i.name.toLowerCase().includes(q) ||
+            i.email.toLowerCase().includes(q) ||
+            i.subject.toLowerCase().includes(q) ||
+            i.reference.toLowerCase().includes(q)
+        );
+      }
+      return inquiries;
+    } catch (err: any) {
+      console.warn("[getEffectiveInquiries MySQL Notice]:", err.message);
+    }
+  }
+  return getAllInquiries(options);
+}
+
+export async function saveInquiryPersistent(
+  data: Partial<CrmInquiry> & { name: string; email: string; subject: string; message: string },
+  staffUser?: { id: string; fullName: string }
+): Promise<CrmInquiry> {
+  const saved = saveInquiry(data, staffUser);
+  if (isMySQLConfigured()) {
+    await db.dbSaveInquiry(saved);
+  }
+  return saved;
+}
+
 export function saveInquiry(
   data: Partial<CrmInquiry> & { name: string; email: string; subject: string; message: string },
   staffUser?: { id: string; fullName: string }

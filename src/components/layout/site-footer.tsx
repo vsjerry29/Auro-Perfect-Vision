@@ -173,7 +173,7 @@ export function SiteFooter() {
               </div>
               <div className="flex items-start gap-2 pt-1">
                 <Clock className="w-4 h-4 text-brand-orange shrink-0 mt-0.5" />
-                <span>Mon – Sat: 9:00 AM – 5:30 PM IST (Closed Sundays)</span>
+                <span>Mon – Sat: 10:30 AM – 8:30 PM IST (Closed Sundays)</span>
               </div>
             </div>
           </div>

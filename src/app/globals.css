@@ -35,9 +35,9 @@
 
 /* Fluid responsive typography helpers */
 .hero-headline {
-  font-size: clamp(2.35rem, 5.5vw, 4.5rem);
-  line-height: 1.1;
-  letter-spacing: -0.03em;
+  font-size: clamp(1.85rem, 3.15vw, 3rem);
+  line-height: 1.12;
+  letter-spacing: -0.028em;
 }
 
 .section-headline {

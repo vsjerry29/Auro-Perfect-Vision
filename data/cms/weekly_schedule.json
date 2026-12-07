@@ -5,12 +5,12 @@
     "active": true,
     "slots": [
       {
-        "startTime": "09:00",
-        "endTime": "13:00"
+        "startTime": "10:30",
+        "endTime": "13:30"
       },
       {
         "startTime": "14:30",
-        "endTime": "17:30"
+        "endTime": "20:30"
       }
     ],
     "slotDurationMinutes": 60,
@@ -22,12 +22,12 @@
     "active": true,
     "slots": [
       {
-        "startTime": "09:00",
-        "endTime": "13:00"
+        "startTime": "10:30",
+        "endTime": "13:30"
       },
       {
         "startTime": "14:30",
-        "endTime": "17:30"
+        "endTime": "20:30"
       }
     ],
     "slotDurationMinutes": 60,
@@ -39,12 +39,12 @@
     "active": true,
     "slots": [
       {
-        "startTime": "09:00",
-        "endTime": "13:00"
+        "startTime": "10:30",
+        "endTime": "13:30"
       },
       {
         "startTime": "14:30",
-        "endTime": "17:30"
+        "endTime": "20:30"
       }
     ],
     "slotDurationMinutes": 60,
@@ -56,8 +56,8 @@
     "active": true,
     "slots": [
       {
-        "startTime": "09:00",
-        "endTime": "13:00"
+        "startTime": "10:30",
+        "endTime": "14:30"
       }
     ],
     "slotDurationMinutes": 60,
@@ -69,12 +69,12 @@
     "active": true,
     "slots": [
       {
-        "startTime": "09:00",
-        "endTime": "13:00"
+        "startTime": "10:30",
+        "endTime": "13:30"
       },
       {
         "startTime": "14:30",
-        "endTime": "17:30"
+        "endTime": "20:30"
       }
     ],
     "slotDurationMinutes": 60,
@@ -86,8 +86,8 @@
     "active": true,
     "slots": [
       {
-        "startTime": "09:30",
-        "endTime": "13:30"
+        "startTime": "10:30",
+        "endTime": "14:30"
       }
     ],
     "slotDurationMinutes": 60,

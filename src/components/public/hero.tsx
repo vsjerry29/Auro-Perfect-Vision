@@ -31,7 +31,10 @@ interface HeroProps {
 }
 
 export function Hero({ siteContent }: HeroProps) {
-  const headline = siteContent?.heroHeadline || "See Better. Live Brighter.";
+  const headline =
+    siteContent?.heroHeadline && siteContent.heroHeadline !== "See Better. Live Brighter."
+      ? siteContent.heroHeadline
+      : "Auro Perfect Vision\nCentre for Integral Vision";
   const subtitle =
     siteContent?.heroSubtitle ||
     "Experience comprehensive eye care, personalised vision therapy, myopia management, specialty contact lenses and holistic eye wellness at Auro Perfect Vision (APV), Pondicherry.";
@@ -47,35 +50,58 @@ export function Hero({ siteContent }: HeroProps) {
   const secondaryCta = siteContent?.heroSecondaryCtaLabel || "Explore Therapies";
   const secondaryCtaLink = siteContent?.secondaryCtaLink || "/therapies";
 
-  // Dynamically format headline with gradient highlight while preserving user edits
+  // Format headline cleanly: Line 1 keeps brand gradient, Line 2 stays dark charcoal
   const renderDynamicHeadline = (text: string) => {
-    const parts = text.split(/(?<=[.?!])\s+/);
+    const normalized = text.trim();
+    if (normalized.includes("\n")) {
+      const [line1, ...rest] = normalized.split(/\r?\n/).filter(Boolean);
+      const line2 = rest.join(" ");
+      return (
+        <>
+          <span className="block lg:whitespace-nowrap text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
+            {line1}
+          </span>
+          {line2 && (
+            <span className="block lg:whitespace-nowrap text-brand-charcoal mt-1">
+              {line2}
+            </span>
+          )}
+        </>
+      );
+    }
+
+    const parts = normalized.split(/(?<=[.?!])\s+/);
     if (parts.length > 1) {
       return (
         <>
-          {parts[0]} <br className="hidden sm:inline" />
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
+          <span className="block text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
+            {parts[0]}
+          </span>
+          <span className="block text-brand-charcoal mt-1">
             {parts.slice(1).join(" ")}
           </span>
         </>
       );
     }
-    const words = text.split(" ");
-    if (words.length > 2) {
-      const first = words.slice(0, words.length - 2).join(" ");
-      const second = words.slice(words.length - 2).join(" ");
+
+    const words = normalized.split(/\s+/);
+    if (words.length > 3) {
+      const mid = Math.ceil(words.length / 2);
       return (
         <>
-          {first}{" "}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
-            {second}
+          <span className="block text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
+            {words.slice(0, mid).join(" ")}
+          </span>
+          <span className="block text-brand-charcoal mt-1">
+            {words.slice(mid).join(" ")}
           </span>
         </>
       );
     }
+
     return (
-      <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
-        {text}
+      <span className="block text-transparent bg-clip-text bg-gradient-to-r from-brand-purple via-brand-violet to-brand-orange">
+        {normalized}
       </span>
     );
   };

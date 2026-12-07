@@ -28,7 +28,7 @@ export function VisitCentre({ siteContent }: VisitCentreProps) {
   const address = siteContent?.address || "Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.";
   const phone = siteContent?.phone || "+91 94897 63451";
   const email = siteContent?.email || "auroperfectvision@gmail.com";
-  const hours = siteContent?.openingHours || "Monday - Saturday: 9:00 AM - 5:30 PM IST (Closed Sundays)";
+  const hours = siteContent?.openingHours || "Monday - Saturday: 10:30 AM - 8:30 PM IST (Closed Sundays)";
 
   return (
     <section className="py-16 lg:py-24 bg-white border-b border-brand-gray">

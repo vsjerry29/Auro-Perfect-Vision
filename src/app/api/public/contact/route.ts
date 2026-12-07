@@ -1,19 +1,190 @@
 import { NextResponse } from "next/server";
-import { saveInquiry } from "@/lib/server/crm";
+import { saveInquiryPersistent } from "@/lib/server/crm";
 import {
   sendEmail,
+  SendEmailResult,
   renderContactInquiryAdminEmail,
   renderContactAcknowledgmentClientEmail,
+  renderGeneralAppointmentAdminEmail,
+  renderGeneralAppointmentClientEmail,
   getAdminNotificationEmail,
   getEmailReplyTo,
 } from "@/lib/server/email";
 
+const ALLOWED_VISIT_PURPOSES = [
+  "General Eye Check-up",
+  "Consultation",
+  "Enquiry",
+  "Other",
+] as const;
+
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    let body: Record<string, any>;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
+    }
+
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
+    }
+
+    // Anti-spam honeypot check
+    if (body.website_url_hp) {
+      return NextResponse.json({ success: true, message: "Thank you for reaching out." });
+    }
+
+    const requestType = body.requestType;
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 1. GENERAL APPOINTMENT REQUEST (/book simple appointment form)
+    // ─────────────────────────────────────────────────────────────────────────
+    if (requestType === "general_appointment") {
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const visitPurpose =
+        typeof body.visitPurpose === "string" &&
+        ALLOWED_VISIT_PURPOSES.includes(body.visitPurpose as (typeof ALLOWED_VISIT_PURPOSES)[number])
+          ? body.visitPurpose
+          : "General Eye Check-up";
+      const preferredDate =
+        typeof body.preferredDate === "string" ? body.preferredDate.trim() : "";
+      const preferredTime =
+        typeof body.preferredTime === "string" ? body.preferredTime.trim() : "";
+      const notes = typeof body.message === "string" ? body.message.trim() : "";
+
+      if (name.length < 2) {
+        return NextResponse.json({ error: "Please enter your full name." }, { status: 400 });
+      }
+      if (phone.replace(/\D/g, "").length < 8) {
+        return NextResponse.json(
+          { error: "Please enter a valid mobile number." },
+          { status: 400 }
+        );
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return NextResponse.json(
+          { error: "Please enter a valid email address." },
+          { status: 400 }
+        );
+      }
+      if (preferredDate && !/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
+        return NextResponse.json(
+          { error: "Please enter a valid preferred date." },
+          { status: 400 }
+        );
+      }
+
+      const structuredSummary = [
+        `Request Type: General Appointment Request`,
+        `Visit Purpose: ${visitPurpose}`,
+        `Preferred Date: ${preferredDate || "Not specified"}`,
+        `Preferred Time: ${preferredTime || "Not specified"}`,
+        notes ? `\nVisitor Notes:\n${notes}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const inquiry = await saveInquiryPersistent({
+        name,
+        email,
+        phone,
+        subject: `General Appointment Request — ${visitPurpose}`,
+        category: "General Appointment Request",
+        message: structuredSummary,
+        source: "contact_form",
+      });
+
+      const adminEmail = getAdminNotificationEmail();
+      let adminEmailResult: SendEmailResult = {
+        success: false,
+        provider: "resend",
+        status: "failed",
+        error: "Skipped",
+      };
+      let customerEmailResult: SendEmailResult = {
+        success: false,
+        provider: "resend",
+        status: "failed",
+        error: "Skipped",
+      };
+
+      try {
+        const adminTpl = renderGeneralAppointmentAdminEmail({
+          reference: inquiry.reference,
+          name: inquiry.name,
+          phone: inquiry.phone || phone,
+          email: inquiry.email,
+          visitPurpose,
+          preferredDate: preferredDate || undefined,
+          preferredTime: preferredTime || undefined,
+          message: notes || undefined,
+        });
+        adminEmailResult = await sendEmail({
+          to: adminEmail,
+          subject: `General Appointment Request [${inquiry.reference}] — ${inquiry.name}`,
+          html: adminTpl.html,
+          text: adminTpl.text,
+          replyTo: inquiry.email,
+          templateKey: "general_appointment_admin",
+        });
+      } catch (adminErr: any) {
+        adminEmailResult = {
+          success: false,
+          provider: "resend",
+          status: "failed",
+          error: adminErr.message,
+        };
+        console.warn("[General Appointment Admin Email Notice]:", adminErr.message);
+      }
+
+      try {
+        const clientTpl = renderGeneralAppointmentClientEmail({
+          reference: inquiry.reference,
+          name: inquiry.name,
+          visitPurpose,
+          preferredDate: preferredDate || undefined,
+          preferredTime: preferredTime || undefined,
+        });
+        customerEmailResult = await sendEmail({
+          to: inquiry.email,
+          subject: `Appointment Request Received [${inquiry.reference}] — Auro Perfect Vision`,
+          html: clientTpl.html,
+          text: clientTpl.text,
+          replyTo: getEmailReplyTo(),
+          templateKey: "general_appointment_client",
+        });
+      } catch (clientErr: any) {
+        customerEmailResult = {
+          success: false,
+          provider: "resend",
+          status: "failed",
+          error: clientErr.message,
+        };
+        console.warn("[General Appointment Client Email Notice]:", clientErr.message);
+      }
+
+      return NextResponse.json({
+        success: true,
+        reference: inquiry.reference,
+        inquiry,
+        notifications: {
+          adminEmail: adminEmailResult,
+          customerEmail: customerEmailResult,
+        },
+        message:
+          "Thank you. Our team has received your request and will contact you to confirm your appointment.",
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 2. STANDARD CONTACT PAGE INQUIRY (/contact)
+    // ─────────────────────────────────────────────────────────────────────────
     const { name, email, phone, subject, category, message } = body;
 
-    // Server-side validation
     if (!name || typeof name !== "string" || name.trim().length < 2) {
       return NextResponse.json({ error: "Please enter your full name." }, { status: 400 });
     }
@@ -33,25 +204,18 @@ export async function POST(request: Request) {
       );
     }
 
-    // Anti-spam honeypot check
-    if (body.website_url_hp) {
-      return NextResponse.json({ success: true, message: "Thank you for reaching out." });
-    }
-
-    const inquiry = saveInquiry({
+    const inquiry = await saveInquiryPersistent({
       name: name.trim(),
       email: email.trim().toLowerCase(),
-      phone: phone ? phone.trim() : "",
+      phone: phone ? String(phone).trim() : "",
       subject: subject.trim(),
       category: category || "General Inquiry",
       message: message.trim(),
       source: "contact_form",
     });
 
-    // Dispatch transactional notifications via Resend (awaited with try/catch to ensure non-blocking persistence)
     const adminEmail = getAdminNotificationEmail();
 
-    // 1. Alert to Admin (reply_to set to inquirer email so staff can reply directly from Gmail)
     try {
       const adminTemplate = renderContactInquiryAdminEmail({
         name: inquiry.name,
@@ -74,7 +238,6 @@ export async function POST(request: Request) {
       console.warn("[Contact Admin Email Dispatch Notice]:", adminErr.message);
     }
 
-    // 2. Acknowledgment to Inquirer (reply_to set to official Gmail)
     try {
       const clientTemplate = renderContactAcknowledgmentClientEmail({
         name: inquiry.name,
@@ -96,12 +259,13 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       reference: inquiry.reference,
-      message: "Thank you for contacting Auro Perfect Vision. Our educators will respond to your inquiry shortly.",
+      message:
+        "Thank you for contacting Auro Perfect Vision. Our educators will respond to your inquiry shortly.",
     });
   } catch (err: any) {
-    console.error("Public contact submission error:", err);
+    console.error("[Contact / Appointment Request Error]:", err);
     return NextResponse.json(
-      { error: "We could not submit your message at this time. Please try again or call us directly." },
+      { error: err.message || "Unable to submit your request right now. Please try again." },
       { status: 500 }
     );
   }

@@ -114,7 +114,7 @@ export function SiteHeader() {
               <span>Direct Desk: +91 94897 63451</span>
             </a>
             <span className="text-white/30">•</span>
-            <span className="text-white/70">Mon – Sat: 9:00 AM – 5:30 PM IST</span>
+            <span className="text-white/70">Mon – Sat: 10:30 AM – 8:30 PM IST</span>
           </div>
         </div>
       </div>

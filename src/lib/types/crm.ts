@@ -36,6 +36,7 @@ export type InquiryStage =
   | "closed_not_interested";
 
 export type InquiryCategory =
+  | "General Appointment Request"
   | "General Inquiry"
   | "Natural Vision Therapy"
   | "Digital Eye Strain"

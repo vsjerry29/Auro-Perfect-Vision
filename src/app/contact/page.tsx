@@ -17,7 +17,7 @@ export default async function ContactPage() {
   const phonePrimary = siteContent.phone || "+91 94897 63451";
   const email = siteContent.email || "auroperfectvision@gmail.com";
   const address = siteContent.address || "Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.";
-  const hours = siteContent.openingHours || "Monday - Saturday: 9:00 AM - 5:30 PM IST (Closed Sundays)";
+  const hours = siteContent.openingHours || "Monday - Saturday: 10:30 AM - 8:30 PM IST (Closed Sundays)";
 
   // Google LocalBusiness Structured Data
   const jsonLd = {
@@ -40,8 +40,8 @@ export default async function ContactPage() {
       {
         "@type": "OpeningHoursSpecification",
         dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-        opens: "09:00",
-        closes: "17:30",
+        opens: "10:30",
+        closes: "20:30",
       },
     ],
   };
@@ -104,7 +104,7 @@ export default async function ContactPage() {
                       {phonePrimary}
                     </a>
                   </div>
-                  <span className="text-[11px] font-inter text-brand-secondary mt-1 block">Mon–Sat 9:00 AM – 5:30 PM IST</span>
+                  <span className="text-[11px] font-inter text-brand-secondary mt-1 block">Mon–Sat 10:30 AM – 8:30 PM IST</span>
                 </div>
               </div>
 
