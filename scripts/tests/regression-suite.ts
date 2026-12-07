@@ -1195,9 +1195,9 @@ async function runRegressionSuite() {
     getEffectiveTherapists,
   } = require("../../src/lib/server/cms");
 
-  await test("Site content reflects two-line hero heading, 10:30 AM – 8:30 PM IST hours, and updated doctor profiles", async () => {
+  await test("Site content reflects two-line AURO Perfect Vision hero heading, 10:30 AM – 8:30 PM IST hours, and updated doctor profiles", async () => {
     const content = await getEffectiveSiteContent();
-    assert(content.heroHeadline.includes("Auro Perfect Vision"));
+    assert(content.heroHeadline.includes("AURO Perfect Vision"), "Hero headline must preserve uppercase AURO");
     assert(content.heroHeadline.includes("Centre for Integral Vision"));
     assert(content.openingHours?.includes("10:30 AM") && content.openingHours?.includes("8:30 PM"));
 
@@ -1206,6 +1206,32 @@ async function runRegressionSuite() {
     assert(names.includes("Dr. Prashant"), "Dr. Prashant must be published");
     assert(names.includes("Dr. Kavitha"), "Dr. Kavitha must be published");
     assert(doctors.every((d: any) => d.roleTitle === "Senior Ophthalmologist"));
+  });
+
+  await test("Upgraded mysql2 driver preserves pooling, parameterized query helpers, and Hostinger config", async () => {
+    const mysqlPkg = require("../../node_modules/mysql2/package.json");
+    assert(mysqlPkg.version >= "3.26.0", `mysql2 version ${mysqlPkg.version} must be >= 3.26.0`);
+    const {
+      getMySQLConfig,
+      getMySQLPool,
+      checkDatabaseConnection,
+      query,
+      execute,
+      withTransaction,
+      closePool,
+    } = require("../../src/lib/server/mysql");
+    const cfg = getMySQLConfig();
+    assert.strictEqual(typeof cfg.host, "string");
+    assert.strictEqual(typeof cfg.port, "number");
+    assert.strictEqual(typeof cfg.connectionLimit, "number");
+    assert.strictEqual(typeof query, "function");
+    assert.strictEqual(typeof execute, "function");
+    assert.strictEqual(typeof withTransaction, "function");
+    const pool = getMySQLPool();
+    assert(pool && typeof pool.getConnection === "function", "Pool must expose getConnection");
+    await closePool();
+    const health = await checkDatabaseConnection();
+    assert.strictEqual(typeof health.connected, "boolean");
   });
 
   await test("General Appointment Request (/book) validates required fields, persists to CRM inquiries, and logs admin + customer emails", async () => {

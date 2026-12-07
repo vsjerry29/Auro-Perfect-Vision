@@ -1,0 +1,35 @@
+name: Scheduled Security Audit
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Daily Dependency Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Clean dependency install
+        run: npm ci
+
+      - name: Verify installed packages
+        run: npm ls --depth=0
+
+      - name: Run npm security audit (High & Critical gate)
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=high

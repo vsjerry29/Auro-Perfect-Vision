@@ -1,0 +1,71 @@
+name: CI & Security Gate
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Security Audit, Regression Suite & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Clean dependency install (with postinstall Next.js tracing patch)
+        run: npm ci
+
+      - name: Dependency security audit (block High/Critical)
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=high
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Security & Regression Test Suite
+        run: npx tsx scripts/tests/regression-suite.ts
+
+      - name: Production Webpack Build
+        run: npm run build
+
+      - name: Production Startup Smoke Test
+        env:
+          SESSION_SECRET: "ci-ephemeral-smoke-session-secret-not-for-prod"
+          NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3100"
+        run: |
+          npx next start -p 3100 > /tmp/next-smoke.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/api/health > /dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://127.0.0.1:3100/api/health > /dev/null
+          HOME_HTML=$(curl -fsS http://127.0.0.1:3100/)
+          echo "$HOME_HTML" | grep -q "AURO Perfect Vision"
+          curl -fsS http://127.0.0.1:3100/book | grep -q "Book an Appointment"
+          curl -fsS http://127.0.0.1:3100/book/eye-yoga | grep -q "Reserve:"
+          echo "Production startup smoke test passed."

@@ -31,10 +31,15 @@ interface HeroProps {
 }
 
 export function Hero({ siteContent }: HeroProps) {
-  const headline =
-    siteContent?.heroHeadline && siteContent.heroHeadline !== "See Better. Live Brighter."
-      ? siteContent.heroHeadline
-      : "Auro Perfect Vision\nCentre for Integral Vision";
+  const rawHeadline = siteContent?.heroHeadline?.trim();
+  const isLegacyDefaultHeadline =
+    !rawHeadline ||
+    rawHeadline === "See Better. Live Brighter." ||
+    rawHeadline.replace(/\s+/g, " ").toLowerCase() ===
+      "auro perfect vision centre for integral vision";
+  const headline = isLegacyDefaultHeadline
+    ? "AURO Perfect Vision\nCentre for Integral Vision"
+    : rawHeadline.replace(/\bAuro Perfect Vision\b/g, "AURO Perfect Vision");
   const subtitle =
     siteContent?.heroSubtitle ||
     "Experience comprehensive eye care, personalised vision therapy, myopia management, specialty contact lenses and holistic eye wellness at Auro Perfect Vision (APV), Pondicherry.";
