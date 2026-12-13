@@ -48,6 +48,8 @@ export default function AdminCmsPage() {
   const [revisions, setRevisions] = useState<CmsRevision[]>([]);
   const [contentLoading, setContentLoading] = useState(true);
   const [savingContent, setSavingContent] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [cmsDraft, setCmsDraft] = useState<{ payload: SiteContent; savedByName: string; updatedAt: string } | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
@@ -120,6 +122,12 @@ export default function AdminCmsPage() {
   useEffect(() => {
     fetchSiteContent();
     fetchBlogs();
+    fetch("/api/admin/drafts?entityType=cms_site&entityId=site_content")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.draft) setCmsDraft(d.draft);
+      })
+      .catch(() => {});
   }, []);
 
   const showToast = (msg: string) => {
@@ -146,6 +154,8 @@ export default function AdminCmsPage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         if (data.content) setSiteContent(data.content);
+        await fetch("/api/admin/drafts?entityType=cms_site&entityId=site_content", { method: "DELETE" }).catch(() => {});
+        setCmsDraft(null);
         showToast("Homepage and CMS settings saved to MySQL!");
         await fetchSiteContent();
       } else {
@@ -155,6 +165,35 @@ export default function AdminCmsPage() {
       alert("Network error saving site content");
     } finally {
       setSavingContent(false);
+    }
+  };
+
+  const handleSaveCmsDraft = async () => {
+    if (!siteContent) return;
+    setSavingDraft(true);
+    try {
+      const res = await fetch("/api/admin/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entityType: "cms_site",
+          entityId: "site_content",
+          title: "Website CMS Draft",
+          payload: siteContent,
+          baseVersion: siteContent.updatedAt,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to save CMS draft");
+        return;
+      }
+      setCmsDraft(data.draft);
+      showToast("Website CMS draft saved to MySQL!");
+    } catch {
+      alert("Network error saving CMS draft");
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -173,7 +212,8 @@ export default function AdminCmsPage() {
         showToast("Content successfully rolled back to selected snapshot!");
         await fetchSiteContent();
       } else {
-        alert("Failed to rollback revision.");
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "Failed to rollback revision.");
       }
     } catch {
       alert("Network error during rollback.");
@@ -460,19 +500,63 @@ export default function AdminCmsPage() {
           </Button>
 
           {activeTab !== "blogs" && activeTab !== "revisions" && (
-            <Button
-              variant="primary"
-              size="md"
-              disabled={savingContent}
-              onClick={() => handleSaveSiteContent()}
-              className="gap-2 text-xs font-semibold bg-brand-orange hover:bg-brand-orangeHover text-white shadow-sm"
-            >
-              <Save className="w-4 h-4" />
-              <span>{savingContent ? "Publishing..." : "Publish Live Changes"}</span>
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="md"
+                disabled={savingDraft || !siteContent}
+                onClick={handleSaveCmsDraft}
+                className="gap-1.5 text-xs font-semibold border-brand-purple/30 text-brand-purple"
+              >
+                <span>{savingDraft ? "Saving Draft..." : "Save Draft"}</span>
+              </Button>
+              <Button
+                variant="primary"
+                size="md"
+                disabled={savingContent}
+                onClick={() => handleSaveSiteContent()}
+                className="gap-2 text-xs font-semibold bg-brand-orange hover:bg-brand-orangeHover text-white shadow-sm"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingContent ? "Publishing..." : "Publish Live Changes"}</span>
+              </Button>
+            </>
           )}
         </div>
       </div>
+
+      {cmsDraft && (
+        <div className="p-3.5 rounded-2xl bg-brand-lavender/40 border border-brand-purple/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <strong className="text-brand-purple">Saved CMS Draft Available:</strong>{" "}
+            <span>
+              Saved by {cmsDraft.savedByName} on {new Date(cmsDraft.updatedAt).toLocaleString()}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSiteContent(cmsDraft.payload);
+                showToast("Resumed saved CMS draft.");
+              }}
+              className="px-3 py-1.5 rounded-lg bg-brand-purple text-white font-semibold"
+            >
+              Resume Draft
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/admin/drafts?entityType=cms_site&entityId=site_content", { method: "DELETE" });
+                setCmsDraft(null);
+              }}
+              className="px-3 py-1.5 rounded-lg border border-brand-gray bg-white font-semibold"
+            >
+              Discard Draft
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-1 border-b border-ink-border overflow-x-auto pb-1">

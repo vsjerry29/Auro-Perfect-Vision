@@ -604,6 +604,41 @@ export const MYSQL_SCHEMA_STATEMENTS = [
     tax_registration_id VARCHAR(64) NOT NULL DEFAULT '',
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
+  // 32. PERSISTENT ADMIN DRAFTS (Schedules, CMS, Offerings, Therapists)
+  `CREATE TABLE IF NOT EXISTS admin_drafts (
+    id VARCHAR(64) PRIMARY KEY,
+    entity_type VARCHAR(64) NOT NULL,
+    entity_id VARCHAR(128) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    payload_json LONGTEXT NOT NULL,
+    base_version VARCHAR(64),
+    saved_by_id VARCHAR(64) NOT NULL,
+    saved_by_name VARCHAR(255) NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_admin_draft_entity (entity_type, entity_id),
+    INDEX idx_admin_drafts_type (entity_type)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
+  // 33. RECENTLY DELETED / SOFT-DELETE TRASH (30-day retention for non-clinical/non-financial records)
+  `CREATE TABLE IF NOT EXISTS admin_trash (
+    id VARCHAR(64) PRIMARY KEY,
+    entity_type VARCHAR(64) NOT NULL,
+    entity_id VARCHAR(128) NOT NULL,
+    item_name VARCHAR(255) NOT NULL,
+    category_label VARCHAR(128) NOT NULL,
+    payload_json LONGTEXT NOT NULL,
+    dependencies_json JSON,
+    deleted_by_id VARCHAR(64) NOT NULL,
+    deleted_by_name VARCHAR(255) NOT NULL,
+    deleted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+    restored_at DATETIME NULL,
+    restored_by_name VARCHAR(255) NULL,
+    permanently_deleted_at DATETIME NULL,
+    INDEX idx_admin_trash_active (restored_at, permanently_deleted_at, expires_at),
+    INDEX idx_admin_trash_entity (entity_type, entity_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 ];
 
 let schemaInitialized = false;

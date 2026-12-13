@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentStaffSession } from "@/lib/server/auth";
 import { getEffectiveWeeklySchedule, saveEffectiveWeeklySchedule } from "@/lib/server/cms";
+import { validateWeeklySchedule } from "@/lib/utils/schedule-slots";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -11,8 +12,10 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const schedule = await getEffectiveWeeklySchedule();
-  return NextResponse.json({ schedule });
+  const scopeId =
+    session.role === "therapist" && session.therapistId ? session.therapistId : "global";
+  const schedule = await getEffectiveWeeklySchedule(scopeId);
+  return NextResponse.json({ schedule, therapistId: scopeId });
 }
 
 export async function PUT(request: Request) {
@@ -26,16 +29,23 @@ export async function PUT(request: Request) {
 
   try {
     const body = await request.json();
-    if (!Array.isArray(body.schedule)) {
-      return NextResponse.json({ error: "Schedule array required" }, { status: 400 });
-    }
+    const validated = validateWeeklySchedule(body.schedule);
+    const scopeId =
+      session.role === "therapist" && session.therapistId ? session.therapistId : "global";
 
-    const saved = await saveEffectiveWeeklySchedule(body.schedule);
-    return NextResponse.json({ success: true, schedule: saved });
+    const saved = await saveEffectiveWeeklySchedule(validated, scopeId);
+    return NextResponse.json({ success: true, schedule: saved, therapistId: scopeId });
   } catch (err: any) {
+    const status =
+      err?.message?.includes("Invalid") ||
+      err?.message?.includes("Overlapping") ||
+      err?.message?.includes("Duplicate") ||
+      err?.message?.includes("Start time")
+        ? 400
+        : 500;
     return NextResponse.json(
       { error: err.message || "Server error saving schedule" },
-      { status: 500 }
+      { status }
     );
   }
 }

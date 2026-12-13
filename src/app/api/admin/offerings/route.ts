@@ -8,6 +8,7 @@ import {
   deleteEffectiveOffering,
   logEffectiveAuditEvent,
 } from "@/lib/server/cms";
+import { moveRecordToTrash } from "@/lib/server/admin-recovery";
 
 function revalidateServicePages(slug?: string) {
   try {
@@ -123,9 +124,32 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "ID is required" }, { status: 400 });
     }
 
+    const offerings = await getEffectiveOfferings(true);
+    const target = offerings.find((o) => o.id === id);
+    if (!target) {
+      return NextResponse.json({ error: "Offering not found" }, { status: 404 });
+    }
+
+    await moveRecordToTrash({
+      entityType: "offering",
+      entityId: target.id,
+      itemName: target.title,
+      categoryLabel: "Service / Therapy",
+      payload: target,
+      dependencies: {
+        slug: target.slug,
+        assignedTherapistIds: target.assignedTherapistIds,
+      },
+      staff: {
+        userId: session.userId,
+        email: session.email,
+        fullName: session.fullName,
+      },
+    });
+
     const success = await deleteEffectiveOffering(id);
-    revalidateServicePages();
-    return NextResponse.json({ success });
+    revalidateServicePages(target.slug);
+    return NextResponse.json({ success, recoverableInTrash: true });
   } catch (err: any) {
     return NextResponse.json(
       { error: err.message || "Server error deleting offering" },

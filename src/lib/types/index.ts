@@ -56,6 +56,7 @@ export interface RecurringScheduleDay {
   dayName: string;
   active: boolean;
   slots: {
+    id?: string;
     startTime: string; // e.g. "09:00"
     endTime: string;   // e.g. "13:00"
   }[];

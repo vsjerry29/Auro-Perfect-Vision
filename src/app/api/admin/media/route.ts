@@ -6,6 +6,7 @@ import {
   deleteEffectiveMediaAsset,
   logEffectiveAuditEvent,
 } from "@/lib/server/cms";
+import { moveRecordToTrash } from "@/lib/server/admin-recovery";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -80,6 +81,26 @@ export async function DELETE(request: Request) {
     if (!id) {
       return NextResponse.json({ error: "Media ID required" }, { status: 400 });
     }
+
+    const assets = await getEffectiveMediaAssets();
+    const target = assets.find((a) => a.id === id);
+    if (!target) {
+      return NextResponse.json({ error: "Media asset not found" }, { status: 404 });
+    }
+
+    await moveRecordToTrash({
+      entityType: "media_asset",
+      entityId: target.id,
+      itemName: target.originalName || target.fileName,
+      categoryLabel: "CMS Media Asset",
+      payload: target,
+      dependencies: { publicUrl: target.publicUrl },
+      staff: {
+        userId: session.userId,
+        email: session.email,
+        fullName: session.fullName,
+      },
+    });
 
     await deleteEffectiveMediaAsset(id);
     await logEffectiveAuditEvent({

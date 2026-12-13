@@ -26,6 +26,8 @@ import {
   FileText,
   Clock,
   Bell,
+  History,
+  Trash2,
 } from "lucide-react";
 
 interface NavGroup {
@@ -111,6 +113,10 @@ export function AdminNav() {
         { label: "Invoices & Billing", href: "/admin/invoices", icon: FileText },
         { label: "Payments Ledger", href: "/admin/payments", icon: CreditCard },
         { label: "Notifications & WhatsApp", href: "/admin/notifications", icon: Bell },
+        { label: "Activity History", href: "/admin/activity", icon: History },
+        ...(user?.role === "super_admin"
+          ? [{ label: "Recently Deleted", href: "/admin/trash", icon: Trash2 }]
+          : []),
         { label: "Manage Staff Users", href: "/admin/users", icon: UserCheck },
         { label: "Compliance & Audit", href: "/admin/audit", icon: ShieldAlert },
         { label: "System Settings", href: "/admin/settings", icon: Settings },

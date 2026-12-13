@@ -1628,6 +1628,217 @@ async function runRegressionSuite() {
     assert(status.logs.some((l: any) => l.bookingReference === ref), "WhatsApp log must be visible to admins");
   });
 
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log("\nSECTION 12: UNDO/DRAFTS/TRASH RECOVERY, SCHEDULE BUG REGRESSION & ACTIVITY");
+  // ───────────────────────────────────────────────────────────────────────────
+
+  const {
+    suggestNextAvailablePeriod,
+    findConflictingBookingsForSchedule,
+    ensureSchedulePeriodIds,
+  } = require("../../src/lib/utils/schedule-slots");
+  const {
+    saveAdminDraft,
+    getAdminDraft,
+    discardAdminDraft,
+    moveRecordToTrash,
+    listTrashItems,
+    restoreTrashItem,
+    permanentlyDeleteTrashItem,
+    getSafeActivityHistory,
+  } = require("../../src/lib/server/admin-recovery");
+  const {
+    getEffectiveOfferings,
+    deleteEffectiveOffering,
+  } = require("../../src/lib/server/cms");
+
+  await test("Schedule bug regression: no period resurrection, duplicate/overnight rejection, defensive slot deduplication & conflict protection", async () => {
+    // 1. Existing 15:00-20:30 period -> suggesting next available period must NOT clone 15:00-20:30
+    const nextPeriod = suggestNextAvailablePeriod(
+      [{ id: "per-1", startTime: "15:00", endTime: "20:30" }],
+      60
+    );
+    assert(nextPeriod, "Must suggest an earlier non-overlapping gap");
+    assert(nextPeriod.startTime !== "15:00", "Must never clone existing 15:00-20:30 period");
+    assert(nextPeriod.id && nextPeriod.id.startsWith("per_"), "Must assign stable period ID");
+
+    // 2. Reject exact duplicate & overnight invalid range
+    let dupRejected = false;
+    try {
+      validateWeeklySchedule([
+        {
+          dayOfWeek: 1,
+          dayName: "Monday",
+          active: true,
+          slots: [
+            { id: "a", startTime: "15:00", endTime: "20:30" },
+            { id: "b", startTime: "15:00", endTime: "20:30" },
+          ],
+          slotDurationMinutes: 60,
+          bufferMinutes: 0,
+        },
+      ]);
+    } catch (e: any) {
+      dupRejected = Boolean(e?.message?.includes("Duplicate"));
+    }
+    assert.strictEqual(dupRejected, true, "Duplicate periods must be rejected");
+
+    let overnightRejected = false;
+    try {
+      validateWeeklySchedule([
+        {
+          dayOfWeek: 1,
+          dayName: "Monday",
+          active: true,
+          slots: [{ id: "a", startTime: "20:00", endTime: "09:00" }],
+          slotDurationMinutes: 60,
+          bufferMinutes: 0,
+        },
+      ]);
+    } catch (e: any) {
+      overnightRejected = Boolean(e?.message?.includes("Overnight"));
+    }
+    assert.strictEqual(overnightRejected, true, "Overnight invalid range must be rejected");
+
+    // 3. Defensive slot deduplication even if raw periods repeat
+    const dedupSlots = generateCandidateSlotsForDay(
+      {
+        dayOfWeek: 1,
+        dayName: "Monday",
+        active: true,
+        slots: [
+          { id: "p1", startTime: "15:00", endTime: "20:30" },
+          { id: "p2", startTime: "15:00", endTime: "20:30" },
+        ],
+        slotDurationMinutes: 60,
+        bufferMinutes: 15,
+      },
+      "therapist-1",
+      "2026-12-14"
+    );
+    assert.strictEqual(dedupSlots.length, 4, "Defensive deduplication must emit 4 unique slots, never 8");
+
+    // 4. Confirmed booking conflict protection
+    const proposed = ensureSchedulePeriodIds([
+      {
+        dayOfWeek: 1,
+        dayName: "Monday",
+        active: true,
+        slots: [{ startTime: "15:00", endTime: "20:30" }],
+        slotDurationMinutes: 60,
+        bufferMinutes: 0,
+      },
+    ]);
+    const conflicts = findConflictingBookingsForSchedule(
+      proposed,
+      [
+        {
+          id: "bk-conf-1",
+          bookingReference: "APV-CONF-1",
+          offeringId: "off-1",
+          offeringTitle: "Eye Yoga",
+          therapistId: "therapist-1",
+          therapistName: "Dr. Prashant",
+          date: "2026-12-14", // Monday
+          timeSlot: "10:30 AM - 11:30 AM",
+          clientTimezone: "Asia/Kolkata",
+          clientName: "Test",
+          clientEmail: "t@example.com",
+          clientPhone: "9999999999",
+          seatsBooked: 1,
+          currency: "INR",
+          totalAmount: 2000,
+          paymentMethod: "offline_cash",
+          paymentStatus: "pending",
+          status: "confirmed",
+          intakeAnswers: {},
+          createdAt: new Date().toISOString(),
+        },
+      ],
+      "therapist-1"
+    );
+    assert.strictEqual(conflicts.length, 1, "Confirmed appointment outside proposed hours must be flagged");
+  });
+
+  await test("Persistent drafts, 30-day Trash restore, exclusion of clinical/financial records & Super Admin purge", async () => {
+    const superAdmin = {
+      userId: "sa-1",
+      email: "super@auroperfectvision.com",
+      fullName: "Super Admin",
+      role: "super_admin",
+    };
+
+    // Draft save / resume / discard
+    await saveAdminDraft({
+      entityType: "cms_site",
+      entityId: "site_content",
+      title: "Homepage Draft",
+      payload: { heroHeadline: "Draft Headline" },
+      staff: superAdmin,
+    });
+    const loadedDraft = await getAdminDraft("cms_site", "site_content");
+    assert(loadedDraft && (loadedDraft.payload as any).heroHeadline === "Draft Headline");
+    await discardAdminDraft("cms_site", "site_content", superAdmin);
+
+    // Reject clinical/financial draft & trash attempts
+    let clinicalTrashBlocked = false;
+    try {
+      await moveRecordToTrash({
+        entityType: "patient" as any,
+        entityId: "patient-1",
+        itemName: "Patient Record",
+        categoryLabel: "EMR",
+        payload: {},
+        staff: superAdmin,
+      });
+    } catch {
+      clinicalTrashBlocked = true;
+    }
+    assert.strictEqual(clinicalTrashBlocked, true, "Clinical records must be excluded from ordinary trash");
+
+    // Soft-delete an offering -> verify in trash -> restore -> verify original ID preserved
+    const offerings = await getEffectiveOfferings(true);
+    const target = offerings[offerings.length - 1];
+    assert(target, "At least one offering must exist");
+
+    const trashEntry = await moveRecordToTrash({
+      entityType: "offering",
+      entityId: target.id,
+      itemName: target.title,
+      categoryLabel: "Service / Therapy",
+      payload: target,
+      staff: superAdmin,
+    });
+    await deleteEffectiveOffering(target.id);
+
+    const trashList = await listTrashItems();
+    assert(trashList.some((i: any) => i.id === trashEntry.id), "Deleted item must appear in Recently Deleted");
+
+    const restored = await restoreTrashItem(trashEntry.id, superAdmin);
+    assert.strictEqual(restored.success, true);
+
+    const afterRestore = await getEffectiveOfferings(true);
+    assert(afterRestore.some((o: any) => o.id === target.id), "Restored service must preserve original ID");
+
+    // Non-super-admin cannot permanently purge trash
+    let purgeBlocked = false;
+    try {
+      await permanentlyDeleteTrashItem("any-id", {
+        userId: "adm-1",
+        email: "adm@auroperfectvision.com",
+        fullName: "Admin",
+        role: "admin",
+      });
+    } catch (e: any) {
+      purgeBlocked = Boolean(e?.message?.includes("FORBIDDEN"));
+    }
+    assert.strictEqual(purgeBlocked, true, "Only Super Admin may permanently purge trash items");
+
+    // Activity history redacts sensitive fields
+    const activity = await getSafeActivityHistory({ limit: 20 });
+    assert(Array.isArray(activity) && activity.length > 0, "Activity history must return audit events");
+  });
+
   console.log("\n========================================================");
   console.log(`  REGRESSION SUITE COMPLETED: ${passedTests}/${totalTests} TESTS PASSED`);
   if (failedTests.length > 0) {

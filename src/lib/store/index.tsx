@@ -283,8 +283,8 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     const daySchedule = activeSchedule.find((d) => d.dayOfWeek === dayOfWeek);
     if (!daySchedule) return [];
 
-    // Synthesize candidate slots based on therapist's saved periods, duration, and break/interval buffer
-    const candidateSlots = generateCandidateSlotsForDay(daySchedule);
+    // Synthesize deduplicated candidate slots based on therapist's saved periods, duration, and break/interval buffer
+    const candidateSlots = generateCandidateSlotsForDay(daySchedule, therapistId, dateStr);
 
     // Exclude already booked slots from both local bookings and live server occupiedSlots
     const bookedForSlot = new Set<string>([

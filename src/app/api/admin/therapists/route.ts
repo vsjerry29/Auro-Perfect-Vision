@@ -113,6 +113,23 @@ export async function DELETE(request: Request) {
       );
     }
 
+    if (result.therapist) {
+      const { moveRecordToTrash } = await import("@/lib/server/admin-recovery");
+      await moveRecordToTrash({
+        entityType: "therapist",
+        entityId: result.therapist.id,
+        itemName: result.therapist.displayName,
+        categoryLabel: "Practitioner Profile",
+        payload: result.therapist,
+        dependencies: { reassignToTherapistId },
+        staff: {
+          userId: session.userId,
+          email: session.email,
+          fullName: session.fullName,
+        },
+      });
+    }
+
     revalidateTeamPages();
     await logEffectiveAuditEvent({
       staffId: session.userId,

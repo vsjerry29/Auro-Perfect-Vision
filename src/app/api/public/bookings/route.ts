@@ -169,7 +169,7 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      const allowedSlots = generateCandidateSlotsForDay(daySchedule);
+      const allowedSlots = generateCandidateSlotsForDay(daySchedule, therapist.id, date);
       if (allowedSlots.length > 0 && !allowedSlots.includes(timeSlot)) {
         return NextResponse.json(
           { error: `The selected time slot (${timeSlot}) is outside ${therapist.displayName}'s configured availability.` },

@@ -1,9 +1,29 @@
-import type { RecurringScheduleDay } from "@/lib/types";
+import type { Booking, RecurringScheduleDay } from "@/lib/types";
+
+export interface SchedulePeriod {
+  id?: string;
+  startTime: string;
+  endTime: string;
+}
+
+export function createPeriodId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `per_${crypto.randomUUID().slice(0, 12)}`;
+  }
+  return `per_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
 
 export function parseTimeToMinutes(hhmm: string): number {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((hhmm || "").trim());
   if (!match) return -1;
   return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export function formatMinutes24h(totalMins: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 export function formatMinutes12h(totalMins: number): string {
@@ -13,6 +33,92 @@ export function formatMinutes12h(totalMins: number): string {
   const ampm = h24 >= 12 ? "PM" : "AM";
   const h12 = h24 > 12 ? h24 - 12 : h24 === 0 ? 12 : h24;
   return `${h12}:${String(mins).padStart(2, "0")} ${ampm}`;
+}
+
+export function ensureSchedulePeriodIds(schedule: RecurringScheduleDay[]): RecurringScheduleDay[] {
+  const seenIds = new Set<string>();
+  return schedule.map((day) => ({
+    ...day,
+    slots: (day.slots || []).map((period) => {
+      let id = period.id && period.id.trim() ? period.id.trim() : createPeriodId();
+      while (seenIds.has(id)) {
+        id = createPeriodId();
+      }
+      seenIds.add(id);
+      return {
+        id,
+        startTime: period.startTime,
+        endTime: period.endTime,
+      };
+    }),
+  }));
+}
+
+/**
+ * Finds the next non-overlapping available working window on a day without
+ * cloning or resurrecting deleted periods. Returns null if no gap fits.
+ */
+export function suggestNextAvailablePeriod(
+  existingSlots: SchedulePeriod[],
+  slotDurationMinutes: number
+): { id: string; startTime: string; endTime: string } | null {
+  const minWidth = Math.max(30, slotDurationMinutes || 60);
+  const clinicOpen = 9 * 60; // 09:00 IST
+  const clinicClose = 21 * 60; // 21:00 IST
+  const defaultOpen = 10 * 60 + 30; // 10:30 IST
+  const defaultClose = 20 * 60 + 30; // 20:30 IST
+
+  const validExisting = existingSlots
+    .map((s) => ({
+      startM: parseTimeToMinutes(s.startTime),
+      endM: parseTimeToMinutes(s.endTime),
+    }))
+    .filter((s) => s.startM >= 0 && s.endM > s.startM)
+    .sort((a, b) => a.startM - b.startM);
+
+  if (validExisting.length === 0) {
+    return {
+      id: createPeriodId(),
+      startTime: formatMinutes24h(defaultOpen),
+      endTime: formatMinutes24h(defaultClose),
+    };
+  }
+
+  // Try gaps between/after/before existing periods (with a 30-min break buffer where possible)
+  const candidates: Array<{ startM: number; endM: number }> = [];
+  const last = validExisting[validExisting.length - 1];
+  if (last.endM + 30 + minWidth <= clinicClose) {
+    candidates.push({
+      startM: last.endM + 30,
+      endM: Math.min(clinicClose, Math.max(last.endM + 30 + minWidth, defaultClose)),
+    });
+  }
+  const first = validExisting[0];
+  if (first.startM - 30 - minWidth >= clinicOpen) {
+    const startM = Math.max(defaultOpen, clinicOpen);
+    const endM = first.startM - 30;
+    if (endM - startM >= minWidth) {
+      candidates.push({ startM, endM });
+    }
+  }
+  for (let i = 0; i < validExisting.length - 1; i++) {
+    const gapStart = validExisting[i].endM + 15;
+    const gapEnd = validExisting[i + 1].startM - 15;
+    if (gapEnd - gapStart >= minWidth) {
+      candidates.push({ startM: gapStart, endM: gapEnd });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  const chosen = candidates[0];
+  return {
+    id: createPeriodId(),
+    startTime: formatMinutes24h(chosen.startM),
+    endTime: formatMinutes24h(chosen.endM),
+  };
 }
 
 export function validateWeeklySchedule(schedule: unknown): RecurringScheduleDay[] {
@@ -54,13 +160,18 @@ export function validateWeeklySchedule(schedule: unknown): RecurringScheduleDay[
     }
 
     const rawSlots = Array.isArray(day.slots) ? day.slots : [];
-    const parsedSlots: { startTime: string; endTime: string; startM: number; endM: number }[] = [];
+    const parsedSlots: { id: string; startTime: string; endTime: string; startM: number; endM: number }[] = [];
+    const exactPairs = new Set<string>();
 
     for (const s of rawSlots) {
       if (!s || typeof s !== "object") continue;
       const slot = s as Record<string, unknown>;
       const startTime = typeof slot.startTime === "string" ? slot.startTime.trim() : "";
       const endTime = typeof slot.endTime === "string" ? slot.endTime.trim() : "";
+      if (!startTime || !endTime) {
+        throw new Error(`${dayName}: Every working period must specify both start and end times.`);
+      }
+
       const startM = parseTimeToMinutes(startTime);
       const endM = parseTimeToMinutes(endTime);
 
@@ -68,14 +179,25 @@ export function validateWeeklySchedule(schedule: unknown): RecurringScheduleDay[
         throw new Error(`${dayName}: Invalid time format (expected HH:MM).`);
       }
       if (startM >= endM) {
-        throw new Error(`${dayName}: Start time (${startTime}) must be earlier than end time (${endTime}).`);
+        throw new Error(
+          `${dayName}: Start time (${startTime}) must be earlier than end time (${endTime}). Overnight ranges are not allowed.`
+        );
       }
+      const pairKey = `${startTime}-${endTime}`;
+      if (exactPairs.has(pairKey)) {
+        throw new Error(`${dayName}: Duplicate working period (${startTime}–${endTime}).`);
+      }
+      exactPairs.add(pairKey);
+
       if (endM - startM < slotDurationMinutes) {
         throw new Error(
           `${dayName}: Working window ${startTime}–${endTime} is shorter than the ${slotDurationMinutes}-minute appointment duration.`
         );
       }
-      parsedSlots.push({ startTime, endTime, startM, endM });
+
+      const id =
+        typeof slot.id === "string" && slot.id.trim() ? slot.id.trim() : createPeriodId();
+      parsedSlots.push({ id, startTime, endTime, startM, endM });
     }
 
     // Check overlapping periods on the same day
@@ -92,7 +214,7 @@ export function validateWeeklySchedule(schedule: unknown): RecurringScheduleDay[
       dayOfWeek,
       dayName,
       active,
-      slots: parsedSlots.map(({ startTime, endTime }) => ({ startTime, endTime })),
+      slots: parsedSlots.map(({ id, startTime, endTime }) => ({ id, startTime, endTime })),
       slotDurationMinutes,
       bufferMinutes,
     });
@@ -101,7 +223,16 @@ export function validateWeeklySchedule(schedule: unknown): RecurringScheduleDay[
   return validated.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 }
 
-export function generateCandidateSlotsForDay(daySchedule: RecurringScheduleDay): string[] {
+/**
+ * Generates deduplicated slot strings for a single day schedule.
+ * Defensively deduplicates by exact start/end minute bounds so duplicate
+ * slots can never be emitted even if legacy data had overlapping periods.
+ */
+export function generateCandidateSlotsForDay(
+  daySchedule: RecurringScheduleDay,
+  therapistId = "global",
+  dateStr = "template"
+): string[] {
   if (!daySchedule || !daySchedule.active || !Array.isArray(daySchedule.slots)) {
     return [];
   }
@@ -109,7 +240,9 @@ export function generateCandidateSlotsForDay(daySchedule: RecurringScheduleDay):
   const duration = Math.max(15, Math.min(240, daySchedule.slotDurationMinutes || 60));
   const buffer = Math.max(0, Math.min(60, daySchedule.bufferMinutes || 0));
   const step = duration + buffer;
-  const result: string[] = [];
+
+  const seenKeys = new Set<string>();
+  const generated: Array<{ startM: number; label: string }> = [];
 
   for (const period of daySchedule.slots) {
     const startM = parseTimeToMinutes(period.startTime);
@@ -117,9 +250,45 @@ export function generateCandidateSlotsForDay(daySchedule: RecurringScheduleDay):
     if (startM < 0 || endM <= startM) continue;
 
     for (let cursor = startM; cursor + duration <= endM; cursor += step) {
-      result.push(`${formatMinutes12h(cursor)} - ${formatMinutes12h(cursor + duration)}`);
+      const slotEnd = cursor + duration;
+      const dedupKey = `${therapistId}|${dateStr}|${cursor}|${slotEnd}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      generated.push({
+        startM: cursor,
+        label: `${formatMinutes12h(cursor)} - ${formatMinutes12h(slotEnd)}`,
+      });
     }
   }
 
-  return result;
+  return generated.sort((a, b) => a.startM - b.startM).map((g) => g.label);
+}
+
+export function findConflictingBookingsForSchedule(
+  proposedSchedule: RecurringScheduleDay[],
+  upcomingBookings: Booking[],
+  therapistId: string
+): Booking[] {
+  const relevantBookings =
+    therapistId === "global"
+      ? upcomingBookings
+      : upcomingBookings.filter((b) => b.therapistId === therapistId);
+
+  const conflicts: Booking[] = [];
+  for (const booking of relevantBookings) {
+    if (booking.status === "cancelled" || booking.status === "completed") continue;
+    const d = new Date(`${booking.date}T12:00:00Z`);
+    if (Number.isNaN(d.getTime())) continue;
+    const dow = d.getUTCDay();
+    const daySched = proposedSchedule.find((item) => item.dayOfWeek === dow);
+    if (!daySched || !daySched.active || daySched.slots.length === 0) {
+      conflicts.push(booking);
+      continue;
+    }
+    const validSlots = generateCandidateSlotsForDay(daySched, booking.therapistId, booking.date);
+    if (!validSlots.includes(booking.timeSlot)) {
+      conflicts.push(booking);
+    }
+  }
+  return conflicts;
 }

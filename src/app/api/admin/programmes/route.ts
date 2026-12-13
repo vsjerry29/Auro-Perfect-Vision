@@ -8,6 +8,7 @@ import {
   deleteEffectiveProgramme,
   logEffectiveAuditEvent,
 } from "@/lib/server/cms";
+import { moveRecordToTrash } from "@/lib/server/admin-recovery";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -118,6 +119,26 @@ export async function DELETE(request: Request) {
     if (!id) {
       return NextResponse.json({ error: "Programme ID required" }, { status: 400 });
     }
+
+    const progs = await getEffectiveProgrammes(true);
+    const target = progs.find((p) => p.id === id);
+    if (!target) {
+      return NextResponse.json({ error: "Programme not found" }, { status: 404 });
+    }
+
+    await moveRecordToTrash({
+      entityType: "programme",
+      entityId: target.id,
+      itemName: target.title,
+      categoryLabel: "Flagship Programme",
+      payload: target,
+      dependencies: { slug: target.slug },
+      staff: {
+        userId: session.userId,
+        email: session.email,
+        fullName: session.fullName,
+      },
+    });
 
     await deleteEffectiveProgramme(id);
     await logEffectiveAuditEvent({
