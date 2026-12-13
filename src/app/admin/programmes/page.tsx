@@ -61,7 +61,10 @@ export default function AdminProgrammesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "duplicate", id }),
       });
-      if (!res.ok) throw new Error("Failed to duplicate programme");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to duplicate programme");
+      }
       await fetchProgrammes();
     } catch (err: any) {
       alert(err.message || "Failed to duplicate");
@@ -74,7 +77,10 @@ export default function AdminProgrammesPage() {
       const res = await fetch(`/api/admin/programmes?id=${id}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error("Failed to delete programme");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to delete programme");
+      }
       await fetchProgrammes();
     } catch (err: any) {
       alert(err.message || "Failed to delete");
@@ -91,7 +97,10 @@ export default function AdminProgrammesPage() {
           isPublished: !prog.isPublished,
         }),
       });
-      if (!res.ok) throw new Error("Failed to toggle publish status");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to toggle publish status");
+      }
       await fetchProgrammes();
     } catch (err: any) {
       alert(err.message || "Failed to update publish state");
@@ -111,7 +120,10 @@ export default function AdminProgrammesPage() {
         body: JSON.stringify(editingProg),
       });
 
-      if (!res.ok) throw new Error("Failed to save programme");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to save programme");
+      }
       setShowModal(false);
       setEditingProg(null);
       await fetchProgrammes();

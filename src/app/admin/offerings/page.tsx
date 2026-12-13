@@ -261,6 +261,9 @@ export default function AdminOfferingsPage() {
       if (res.ok) {
         showToast("Therapy duplicated into draft copy!");
         fetchOfferings();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "Failed to duplicate therapy");
       }
     } catch {
       alert("Error duplicating therapy");
@@ -285,6 +288,9 @@ export default function AdminOfferingsPage() {
             : `Unpublished "${offering.title}" (moved to draft)`
         );
         fetchOfferings();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "Failed to update publication state");
       }
     } catch {
       alert("Error toggling publication state");

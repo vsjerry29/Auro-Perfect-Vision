@@ -130,14 +130,16 @@ export function FeaturedTherapies({ initialOfferings }: FeaturedTherapiesProps) 
                   </div>
                 </div>
 
-                {/* Footer with Price & Actions */}
+                {/* Footer with Duration & Actions */}
                 <div className="p-6 pt-0 border-t border-brand-gray/60 mt-4 flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-inter uppercase tracking-wider text-brand-secondary block font-bold">
-                      Session Fee
+                      Duration
                     </span>
-                    <span className="font-sora text-lg font-extrabold text-brand-deep">
-                      ₹{priceVal.toLocaleString("en-IN")}
+                    <span className="font-sora text-sm font-bold text-brand-deep">
+                      {offering.isFlagshipProgramme
+                        ? "7 Days / 6 Nights"
+                        : `${offering.durationMinutes} Mins`}
                     </span>
                   </div>
 

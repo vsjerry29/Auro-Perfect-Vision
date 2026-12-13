@@ -22,6 +22,8 @@ import {
   SiteContent,
   PaymentTransaction,
   InvoiceRecord,
+  InvoiceLineItem,
+  BillingSettings,
 } from "@/lib/types";
 import {
   ClientContact,
@@ -37,6 +39,7 @@ import {
   VisionAssessment,
   ClinicalNote,
   TreatmentPlan,
+  ClinicalDocument,
   ClinicalAuditEvent,
 } from "@/lib/types/emr";
 import {
@@ -339,16 +342,39 @@ export async function dbGetSiteContent(): Promise<SiteContent | null> {
   return safeJsonParse<SiteContent>(rows[0].content, null as any);
 }
 
-export async function dbSaveSiteContent(content: SiteContent): Promise<SiteContent> {
+export async function dbSaveSiteContent(
+  content: SiteContent,
+  expectedUpdatedAt?: string
+): Promise<SiteContent> {
   await initMySQLSchema();
-  const payload = JSON.stringify(content);
-  await execute(
-    `INSERT INTO site_content (id, content, updated_at)
-     VALUES ('global_settings', ?, NOW())
-     ON DUPLICATE KEY UPDATE content = VALUES(content), updated_at = NOW()`,
-    [payload]
-  );
-  return content;
+  return await withTransaction(async (conn) => {
+    if (expectedUpdatedAt) {
+      const [rows] = await conn.execute<any[]>(
+        "SELECT content FROM site_content WHERE id = 'global_settings' LIMIT 1 FOR UPDATE"
+      );
+      if (rows && rows.length > 0 && rows[0].content) {
+        const current = safeJsonParse<SiteContent>(rows[0].content, null as any);
+        if (current?.updatedAt && current.updatedAt !== expectedUpdatedAt) {
+          throw new Error(
+            "CMS_CONFLICT: Site content was updated by another administrator. Please reload before saving."
+          );
+        }
+      }
+    }
+
+    const nextContent: SiteContent = {
+      ...content,
+      updatedAt: new Date().toISOString(),
+    };
+    const payload = JSON.stringify(nextContent);
+    await conn.execute(
+      `INSERT INTO site_content (id, content, updated_at)
+       VALUES ('global_settings', ?, NOW())
+       ON DUPLICATE KEY UPDATE content = VALUES(content), updated_at = NOW()`,
+      [payload]
+    );
+    return nextContent;
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -905,6 +931,119 @@ export async function dbSaveBlogPost(b: BlogPost): Promise<BlogPost> {
   return b;
 }
 
+export async function dbDeleteBlogPost(id: string): Promise<boolean> {
+  await initMySQLSchema();
+  const res = await execute("DELETE FROM blog_posts WHERE id = ?", [id]);
+  return res.affectedRows > 0;
+}
+
+export async function dbGetWeeklySchedule(therapistId = "global"): Promise<RecurringScheduleDay[]> {
+  await initMySQLSchema();
+  const rows = await query<any>(
+    "SELECT * FROM weekly_schedules WHERE therapist_id = ? ORDER BY day_of_week ASC",
+    [therapistId]
+  );
+  return rows.map((r) => ({
+    dayOfWeek: r.day_of_week,
+    dayName: r.day_name,
+    active: Boolean(r.active),
+    slots: safeJsonParse<any[]>(r.slots, []),
+    slotDurationMinutes: r.slot_duration_minutes,
+    bufferMinutes: r.buffer_minutes,
+  }));
+}
+
+export async function dbSaveWeeklySchedule(
+  schedule: RecurringScheduleDay[],
+  therapistId = "global"
+): Promise<RecurringScheduleDay[]> {
+  await initMySQLSchema();
+  await withTransaction(async (conn) => {
+    await conn.execute("DELETE FROM weekly_schedules WHERE therapist_id = ?", [therapistId]);
+    for (const day of schedule) {
+      await conn.execute(
+        `INSERT INTO weekly_schedules (
+          id, therapist_id, day_of_week, day_name, active, slots, slot_duration_minutes, buffer_minutes, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+        [
+          `sched-${therapistId}-${day.dayOfWeek}`,
+          therapistId,
+          day.dayOfWeek,
+          day.dayName,
+          day.active ? 1 : 0,
+          JSON.stringify(day.slots || []),
+          day.slotDurationMinutes || 60,
+          day.bufferMinutes || 15,
+        ]
+      );
+    }
+  });
+  return schedule;
+}
+
+export async function dbGetLeaveExceptions(): Promise<LeaveException[]> {
+  await initMySQLSchema();
+  const rows = await query<any>("SELECT * FROM leave_exceptions ORDER BY exception_date ASC");
+  return rows.map((r) => ({
+    id: r.id,
+    therapistId: r.therapist_id,
+    date:
+      r.exception_date instanceof Date
+        ? r.exception_date.toISOString().split("T")[0]
+        : String(r.exception_date).split("T")[0],
+    reason: r.reason || "Scheduled Leave",
+    allDay: Boolean(r.all_day),
+  }));
+}
+
+export async function dbSaveLeaveException(leave: LeaveException): Promise<LeaveException> {
+  await initMySQLSchema();
+  await execute(
+    `INSERT INTO leave_exceptions (
+      id, therapist_id, exception_date, reason, all_day, created_at
+    ) VALUES (?, ?, ?, ?, ?, NOW())
+    ON DUPLICATE KEY UPDATE
+      reason = VALUES(reason),
+      all_day = VALUES(all_day)`,
+    [leave.id, leave.therapistId, leave.date, leave.reason || "Scheduled Leave", leave.allDay ? 1 : 0]
+  );
+  return leave;
+}
+
+export async function dbDeleteLeaveException(id: string): Promise<boolean> {
+  await initMySQLSchema();
+  const res = await execute("DELETE FROM leave_exceptions WHERE id = ?", [id]);
+  return res.affectedRows > 0;
+}
+
+export async function dbGetIntakeTemplates(): Promise<IntakeTemplate[]> {
+  await initMySQLSchema();
+  const rows = await query<any>("SELECT * FROM intake_templates ORDER BY created_at ASC");
+  return rows.map((r) => ({
+    id: r.id,
+    offeringId: r.offering_id,
+    version: r.version,
+    fields: safeJsonParse<any[]>(r.fields, []),
+    isPublished: Boolean(r.is_published),
+  }));
+}
+
+export async function dbSaveIntakeTemplate(t: IntakeTemplate): Promise<IntakeTemplate> {
+  await initMySQLSchema();
+  await execute(
+    `INSERT INTO intake_templates (
+      id, offering_id, version, fields, is_published, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, NOW(), NOW())
+    ON DUPLICATE KEY UPDATE
+      version = VALUES(version),
+      fields = VALUES(fields),
+      is_published = VALUES(is_published),
+      updated_at = NOW()`,
+    [t.id, t.offeringId, t.version, JSON.stringify(t.fields || []), t.isPublished ? 1 : 0]
+  );
+  return t;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 7. AUDIT LOGS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1351,8 +1490,16 @@ export async function dbSaveProgramme(p: Programme): Promise<Programme> {
       title = VALUES(title),
       short_description = VALUES(short_description),
       full_description = VALUES(full_description),
+      duration_label = VALUES(duration_label),
+      duration_days = VALUES(duration_days),
+      daily_session_minutes = VALUES(daily_session_minutes),
+      format = VALUES(format),
+      delivery = VALUES(delivery),
       price_inr = VALUES(price_inr),
       price_usd = VALUES(price_usd),
+      lead_facilitator_ids = VALUES(lead_facilitator_ids),
+      location = VALUES(location),
+      max_capacity = VALUES(max_capacity),
       image_url = VALUES(image_url),
       itinerary = VALUES(itinerary),
       inclusions = VALUES(inclusions),
@@ -1387,6 +1534,12 @@ export async function dbSaveProgramme(p: Programme): Promise<Programme> {
   ]);
 
   return p;
+}
+
+export async function dbDeleteProgramme(id: string): Promise<boolean> {
+  await initMySQLSchema();
+  const res = await execute("DELETE FROM programmes WHERE id = ?", [id]);
+  return res.affectedRows > 0;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2243,32 +2396,127 @@ export async function dbUpdatePaymentStatus(
   await execute(`UPDATE payments SET ${fields.join(", ")} WHERE id = ?`, params);
 }
 
+function mapInvoiceRow(r: any): InvoiceRecord {
+  return {
+    id: r.id,
+    bookingId: r.booking_id || undefined,
+    invoiceNumber: r.invoice_number,
+    clientContactId: r.client_contact_id || undefined,
+    customerName: r.customer_name || undefined,
+    customerEmail: r.customer_email || undefined,
+    customerPhone: r.customer_phone || undefined,
+    invoiceDate: r.invoice_date
+      ? r.invoice_date instanceof Date
+        ? r.invoice_date.toISOString().split("T")[0]
+        : String(r.invoice_date).split("T")[0]
+      : undefined,
+    items: safeJsonParse<InvoiceLineItem[]>(r.items_json, undefined as any),
+    subtotalAmount: r.subtotal_amount !== undefined && r.subtotal_amount !== null ? parseFloat(r.subtotal_amount) : undefined,
+    discountAmount: r.discount_amount !== undefined && r.discount_amount !== null ? parseFloat(r.discount_amount) : undefined,
+    taxLabel: r.tax_label || undefined,
+    taxRatePercent: r.tax_rate_percent !== undefined && r.tax_rate_percent !== null ? parseFloat(r.tax_rate_percent) : undefined,
+    taxAmount: r.tax_amount !== undefined && r.tax_amount !== null ? parseFloat(r.tax_amount) : undefined,
+    totalAmount: parseFloat(r.total_amount),
+    currency: r.currency || "INR",
+    status: r.status || "issued",
+    paymentStatus: r.payment_status || (r.status === "paid" ? "paid" : "unpaid"),
+    paymentMethod: r.payment_method || undefined,
+    paidAt: r.paid_at ? new Date(r.paid_at).toISOString() : undefined,
+    paidByStaff: r.paid_by_staff || undefined,
+    notes: r.notes || undefined,
+    createdByStaffId: r.created_by_staff_id || undefined,
+    createdByStaffName: r.created_by_staff_name || undefined,
+    finalizedAt: r.finalized_at ? new Date(r.finalized_at).toISOString() : undefined,
+    finalizedByStaffName: r.finalized_by_staff_name || undefined,
+    pdfStoragePath: r.pdf_storage_path || undefined,
+    issuedAt: r.issued_at ? new Date(r.issued_at).toISOString() : new Date().toISOString(),
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+  };
+}
+
 export async function dbSaveInvoice(inv: InvoiceRecord): Promise<InvoiceRecord> {
   await initMySQLSchema();
   const sql = `
     INSERT INTO invoices (
-      id, booking_id, invoice_number, total_amount, currency,
-      status, pdf_storage_path, issued_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
+      id, booking_id, invoice_number, client_contact_id, customer_name, customer_email,
+      customer_phone, invoice_date, items_json, subtotal_amount, discount_amount,
+      tax_label, tax_rate_percent, tax_amount, total_amount, currency, status,
+      payment_status, payment_method, paid_at, paid_by_staff, notes,
+      created_by_staff_id, created_by_staff_name, finalized_at, finalized_by_staff_name,
+      pdf_storage_path, issued_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
     ON DUPLICATE KEY UPDATE
+      client_contact_id = VALUES(client_contact_id),
+      customer_name = VALUES(customer_name),
+      customer_email = VALUES(customer_email),
+      customer_phone = VALUES(customer_phone),
+      invoice_date = VALUES(invoice_date),
+      items_json = VALUES(items_json),
+      subtotal_amount = VALUES(subtotal_amount),
+      discount_amount = VALUES(discount_amount),
+      tax_label = VALUES(tax_label),
+      tax_rate_percent = VALUES(tax_rate_percent),
+      tax_amount = VALUES(tax_amount),
       total_amount = VALUES(total_amount),
       currency = VALUES(currency),
       status = VALUES(status),
-      pdf_storage_path = VALUES(pdf_storage_path)
+      payment_status = VALUES(payment_status),
+      payment_method = VALUES(payment_method),
+      paid_at = VALUES(paid_at),
+      paid_by_staff = VALUES(paid_by_staff),
+      notes = VALUES(notes),
+      finalized_at = VALUES(finalized_at),
+      finalized_by_staff_name = VALUES(finalized_by_staff_name),
+      pdf_storage_path = VALUES(pdf_storage_path),
+      issued_at = VALUES(issued_at),
+      updated_at = NOW()
   `;
 
   await execute(sql, [
     inv.id,
-    inv.bookingId,
+    inv.bookingId || null,
     inv.invoiceNumber,
+    inv.clientContactId || null,
+    inv.customerName || null,
+    inv.customerEmail || null,
+    inv.customerPhone || null,
+    inv.invoiceDate || null,
+    inv.items ? JSON.stringify(inv.items) : null,
+    inv.subtotalAmount ?? inv.totalAmount,
+    inv.discountAmount ?? 0,
+    inv.taxLabel || null,
+    inv.taxRatePercent ?? 0,
+    inv.taxAmount ?? 0,
     inv.totalAmount,
-    inv.currency,
+    inv.currency || "INR",
     inv.status,
+    inv.paymentStatus || (inv.status === "paid" ? "paid" : "unpaid"),
+    inv.paymentMethod || null,
+    inv.paidAt ? new Date(inv.paidAt) : null,
+    inv.paidByStaff || null,
+    inv.notes || null,
+    inv.createdByStaffId || null,
+    inv.createdByStaffName || null,
+    inv.finalizedAt ? new Date(inv.finalizedAt) : null,
+    inv.finalizedByStaffName || null,
     inv.pdfStoragePath || null,
     inv.issuedAt ? new Date(inv.issuedAt) : new Date(),
   ]);
 
   return inv;
+}
+
+export async function dbGetAllInvoices(): Promise<InvoiceRecord[]> {
+  await initMySQLSchema();
+  const rows = await query<any>("SELECT * FROM invoices ORDER BY created_at DESC");
+  return rows.map(mapInvoiceRow);
+}
+
+export async function dbGetInvoiceById(id: string): Promise<InvoiceRecord | null> {
+  await initMySQLSchema();
+  const rows = await query<any>("SELECT * FROM invoices WHERE id = ? LIMIT 1", [id]);
+  if (!rows || rows.length === 0) return null;
+  return mapInvoiceRow(rows[0]);
 }
 
 export async function dbGetInvoiceByNumber(invoiceNumber: string): Promise<InvoiceRecord | null> {
@@ -2278,18 +2526,7 @@ export async function dbGetInvoiceByNumber(invoiceNumber: string): Promise<Invoi
     [invoiceNumber.trim()]
   );
   if (!rows || rows.length === 0) return null;
-  const r = rows[0];
-  return {
-    id: r.id,
-    bookingId: r.booking_id,
-    invoiceNumber: r.invoice_number,
-    totalAmount: parseFloat(r.total_amount),
-    currency: r.currency,
-    status: r.status,
-    pdfStoragePath: r.pdf_storage_path,
-    issuedAt: new Date(r.issued_at).toISOString(),
-    createdAt: new Date(r.created_at).toISOString(),
-  };
+  return mapInvoiceRow(rows[0]);
 }
 
 export async function dbGetInvoiceByBookingId(bookingId: string): Promise<InvoiceRecord | null> {
@@ -2299,16 +2536,127 @@ export async function dbGetInvoiceByBookingId(bookingId: string): Promise<Invoic
     [bookingId]
   );
   if (!rows || rows.length === 0) return null;
+  return mapInvoiceRow(rows[0]);
+}
+
+export async function dbGetBillingSettings(): Promise<BillingSettings | null> {
+  await initMySQLSchema();
+  const rows = await query<any>("SELECT * FROM billing_settings WHERE id = 'default' LIMIT 1");
+  if (!rows || rows.length === 0) return null;
   const r = rows[0];
   return {
     id: r.id,
-    bookingId: r.booking_id,
-    invoiceNumber: r.invoice_number,
-    totalAmount: parseFloat(r.total_amount),
-    currency: r.currency,
-    status: r.status,
-    pdfStoragePath: r.pdf_storage_path,
-    issuedAt: new Date(r.issued_at).toISOString(),
-    createdAt: new Date(r.created_at).toISOString(),
+    taxEnabled: Boolean(r.tax_enabled),
+    taxLabel: r.tax_label || "",
+    taxRatePercent: parseFloat(r.tax_rate_percent || 0),
+    taxRegistrationId: r.tax_registration_id || "",
+    updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
   };
+}
+
+export async function dbSaveBillingSettings(s: BillingSettings): Promise<BillingSettings> {
+  await initMySQLSchema();
+  await execute(
+    `INSERT INTO billing_settings (
+      id, tax_enabled, tax_label, tax_rate_percent, tax_registration_id, updated_at
+    ) VALUES ('default', ?, ?, ?, ?, NOW())
+    ON DUPLICATE KEY UPDATE
+      tax_enabled = VALUES(tax_enabled),
+      tax_label = VALUES(tax_label),
+      tax_rate_percent = VALUES(tax_rate_percent),
+      tax_registration_id = VALUES(tax_registration_id),
+      updated_at = NOW()`,
+    [s.taxEnabled ? 1 : 0, s.taxLabel || "", s.taxRatePercent || 0, s.taxRegistrationId || ""]
+  );
+  return { ...s, id: "default", updatedAt: new Date().toISOString() };
+}
+
+export async function dbGetDocumentsByPatientId(patientId: string): Promise<ClinicalDocument[]> {
+  await initMySQLSchema();
+  const rows = await query<any>(
+    "SELECT * FROM clinical_documents WHERE patient_id = ? AND deleted_at IS NULL ORDER BY uploaded_at DESC",
+    [patientId]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    patientId: r.patient_id,
+    encounterId: r.encounter_id || undefined,
+    assessmentId: r.assessment_id || undefined,
+    title: r.title,
+    documentType: r.document_type,
+    fileUrl: `/api/admin/emr/documents/${r.id}/file`,
+    fileName: r.original_file_name,
+    originalFileName: r.original_file_name,
+    storedFileName: r.stored_file_name,
+    mimeType: r.mime_type,
+    fileSize: Number(r.file_size || 0),
+    notes: r.notes || undefined,
+    uploadedBy: r.uploaded_by,
+    uploadedByName: r.uploaded_by_name,
+    uploadedAt: new Date(r.uploaded_at).toISOString(),
+  }));
+}
+
+export async function dbGetClinicalDocumentById(id: string): Promise<ClinicalDocument | null> {
+  await initMySQLSchema();
+  const rows = await query<any>(
+    "SELECT * FROM clinical_documents WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+    [id]
+  );
+  if (!rows || rows.length === 0) return null;
+  const r = rows[0];
+  return {
+    id: r.id,
+    patientId: r.patient_id,
+    encounterId: r.encounter_id || undefined,
+    assessmentId: r.assessment_id || undefined,
+    title: r.title,
+    documentType: r.document_type,
+    fileUrl: `/api/admin/emr/documents/${r.id}/file`,
+    fileName: r.original_file_name,
+    originalFileName: r.original_file_name,
+    storedFileName: r.stored_file_name,
+    mimeType: r.mime_type,
+    fileSize: Number(r.file_size || 0),
+    notes: r.notes || undefined,
+    uploadedBy: r.uploaded_by,
+    uploadedByName: r.uploaded_by_name,
+    uploadedAt: new Date(r.uploaded_at).toISOString(),
+  };
+}
+
+export async function dbSaveClinicalDocument(doc: ClinicalDocument): Promise<ClinicalDocument> {
+  await initMySQLSchema();
+  await execute(
+    `INSERT INTO clinical_documents (
+      id, patient_id, encounter_id, assessment_id, title, document_type,
+      mime_type, stored_file_name, original_file_name, file_size, notes,
+      uploaded_by, uploaded_by_name, uploaded_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+    [
+      doc.id,
+      doc.patientId,
+      doc.encounterId || null,
+      doc.assessmentId || null,
+      doc.title,
+      doc.documentType,
+      doc.mimeType || "application/octet-stream",
+      doc.storedFileName || doc.fileName,
+      doc.originalFileName || doc.fileName,
+      doc.fileSize || 0,
+      doc.notes || null,
+      doc.uploadedBy,
+      doc.uploadedByName,
+    ]
+  );
+  return doc;
+}
+
+export async function dbSoftDeleteClinicalDocument(id: string, deletedBy: string): Promise<boolean> {
+  await initMySQLSchema();
+  const res = await execute(
+    "UPDATE clinical_documents SET deleted_at = NOW(), deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
+    [deletedBy, id]
+  );
+  return res.affectedRows > 0;
 }

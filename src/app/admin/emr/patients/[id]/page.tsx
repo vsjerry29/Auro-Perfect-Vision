@@ -37,6 +37,11 @@ import {
   HeartPulse,
   History,
   ClipboardList,
+  Upload,
+  Download,
+  Trash2,
+  Image as ImageIcon,
+  ExternalLink,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,8 +64,18 @@ export default function PatientChartPage() {
   const [auditLogs, setAuditLogs] = useState<ClinicalAuditEvent[]>([]);
 
   const [activeTab, setActiveTab] = useState<
-    "overview" | "notes" | "assessments" | "plans" | "consents" | "audit"
+    "overview" | "notes" | "assessments" | "plans" | "attachments" | "consents" | "audit"
   >("overview");
+
+  // Clinical Attachment Upload State
+  const [docTitle, setDocTitle] = useState("");
+  const [docType, setDocType] = useState<ClinicalDocument["documentType"]>("eye_examination_image");
+  const [docEncounterId, setDocEncounterId] = useState("");
+  const [docAssessmentId, setDocAssessmentId] = useState("");
+  const [docNotes, setDocNotes] = useState("");
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<ClinicalDocument | null>(null);
 
   const [toastMessage, setToastMessage] = useState("");
 
@@ -320,6 +335,71 @@ export default function PatientChartPage() {
     }
   };
 
+  const handleUploadDocument = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!docTitle.trim()) {
+      alert("Please enter a description or title for the clinical file.");
+      return;
+    }
+    if (!docFile) {
+      alert("Please select an image or PDF file to upload.");
+      return;
+    }
+
+    setUploadingDoc(true);
+    try {
+      const formData = new FormData();
+      formData.append("patientId", patientId);
+      formData.append("title", docTitle.trim());
+      formData.append("documentType", docType);
+      if (docEncounterId) formData.append("encounterId", docEncounterId);
+      if (docAssessmentId) formData.append("assessmentId", docAssessmentId);
+      if (docNotes.trim()) formData.append("notes", docNotes.trim());
+      formData.append("file", docFile);
+
+      const res = await fetch("/api/admin/emr/documents", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to upload clinical attachment.");
+        return;
+      }
+      showToast("Clinical attachment saved securely to private EMR storage.");
+      setDocTitle("");
+      setDocNotes("");
+      setDocEncounterId("");
+      setDocAssessmentId("");
+      setDocFile(null);
+      fetchChart();
+    } catch {
+      alert("Network error uploading clinical attachment.");
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const handleDeleteDocument = async (doc: ClinicalDocument) => {
+    if (!confirm(`Remove "${doc.title}" from this patient's active attachments? This action is audit-logged.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/emr/documents/${doc.id}/file`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || "Failed to remove attachment.");
+        return;
+      }
+      showToast("Clinical attachment removed.");
+      fetchChart();
+    } catch {
+      alert("Network error removing attachment.");
+    }
+  };
+
   if (loading || !patient) {
     return (
       <div className="py-24 text-center text-xs text-ink-muted">
@@ -482,6 +562,18 @@ export default function PatientChartPage() {
           }`}
         >
           Treatment Plans ({treatmentPlans.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("attachments")}
+          className={`px-4 py-2 text-xs font-sora font-semibold rounded-t-xl transition-all whitespace-nowrap ${
+            activeTab === "attachments"
+              ? "bg-white text-brand-purple border-t border-l border-r border-ink-border shadow-sm"
+              : "text-ink-muted hover:text-ink"
+          }`}
+        >
+          Clinical Attachments ({documents.length})
         </button>
 
         <button
@@ -1116,6 +1208,253 @@ export default function PatientChartPage() {
               </Badge>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB: CLINICAL ATTACHMENTS & IMAGES */}
+      {activeTab === "attachments" && (
+        <div className="space-y-6">
+          <div className="bg-white p-6 rounded-2xl border border-ink-border shadow-subtle space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2">
+                <Upload className="w-5 h-5 text-brand-purple" />
+                <div>
+                  <h3 className="font-serif text-base font-medium text-ink">
+                    Upload Private Clinical Image / Report
+                  </h3>
+                  <p className="text-[11px] text-ink-muted">
+                    Stored outside the public web directory and accessible only to authorized clinical staff.
+                  </p>
+                </div>
+              </div>
+              <Badge variant="plum" className="text-[10px]">
+                Private EMR Storage
+              </Badge>
+            </div>
+
+            <form onSubmit={handleUploadDocument} className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="block font-semibold text-ink mb-1">Description / Title *</label>
+                <input
+                  type="text"
+                  value={docTitle}
+                  onChange={(e) => setDocTitle(e.target.value)}
+                  placeholder="e.g. Right Eye Fundus Scan — Oct 2026"
+                  className="w-full px-3 py-2 rounded-xl border border-ink-border"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-ink mb-1">Category *</label>
+                <select
+                  value={docType}
+                  onChange={(e) => setDocType(e.target.value as ClinicalDocument["documentType"])}
+                  className="w-full px-3 py-2 rounded-xl border border-ink-border"
+                >
+                  <option value="eye_examination_image">Eye Examination Image</option>
+                  <option value="oct_fundus_scan">Retinal / Fundus / OCT Scan</option>
+                  <option value="external_prescription">Prescription Scan</option>
+                  <option value="clinical_report">Clinical Report</option>
+                  <option value="visual_field_chart">Visual Field Chart</option>
+                  <option value="referral_letter">Referral Letter</option>
+                  <option value="discharge_summary">Discharge Summary</option>
+                  <option value="intake_form">Patient Document / Intake</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-ink mb-1">Link to Encounter (Optional)</label>
+                <select
+                  value={docEncounterId}
+                  onChange={(e) => setDocEncounterId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-ink-border"
+                >
+                  <option value="">-- General Patient Record --</option>
+                  {encounters.map((enc) => (
+                    <option key={enc.id} value={enc.id}>
+                      {enc.encounterDate.slice(0, 10)} • {enc.chiefComplaint}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-ink mb-1">Link to Assessment (Optional)</label>
+                <select
+                  value={docAssessmentId}
+                  onChange={(e) => setDocAssessmentId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-ink-border"
+                >
+                  <option value="">-- None --</option>
+                  {assessments.map((ass) => (
+                    <option key={ass.id} value={ass.id}>
+                      {ass.assessmentDate.slice(0, 10)} • {ass.clinicalImpression}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-ink mb-1">Clinical Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={docNotes}
+                  onChange={(e) => setDocNotes(e.target.value)}
+                  placeholder="Optional observation notes..."
+                  className="w-full px-3 py-2 rounded-xl border border-ink-border"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-ink mb-1">
+                  File (JPEG, PNG, WebP or PDF, max 10 MB) *
+                </label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                  className="w-full px-3 py-1.5 rounded-xl border border-ink-border bg-surface-warm"
+                  required
+                />
+              </div>
+
+              <div className="md:col-span-2 flex justify-end">
+                <Button type="submit" disabled={uploadingDoc} className="text-xs">
+                  {uploadingDoc ? "Uploading Securely..." : "Save Clinical Attachment"}
+                </Button>
+              </div>
+            </form>
+          </div>
+
+          <div className="bg-white p-6 rounded-2xl border border-ink-border shadow-subtle space-y-4">
+            <h3 className="font-serif text-base font-medium text-ink border-b pb-3">
+              Saved Clinical Images &amp; Documents ({documents.length})
+            </h3>
+
+            {documents.length === 0 ? (
+              <p className="text-xs text-ink-muted py-6 text-center">
+                No clinical images or reports uploaded for this patient yet.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {documents.map((doc) => {
+                  const isImage = doc.mimeType?.startsWith("image/");
+                  return (
+                    <div
+                      key={doc.id}
+                      className="rounded-2xl border border-ink-border bg-surface-warm/40 overflow-hidden flex flex-col justify-between"
+                    >
+                      <div className="h-40 bg-brand-lavender/20 flex items-center justify-center overflow-hidden border-b border-ink-border/60">
+                        {isImage ? (
+                          <img
+                            src={doc.fileUrl}
+                            alt={doc.title}
+                            className="w-full h-full object-cover cursor-pointer"
+                            onClick={() => setPreviewDoc(doc)}
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center gap-2 text-brand-purple">
+                            <FileText className="w-10 h-10" />
+                            <span className="text-[11px] font-mono uppercase">
+                              {doc.mimeType === "application/pdf" ? "PDF Document" : "Document"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-4 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-ink line-clamp-1">{doc.title}</span>
+                          <Badge variant="plum" className="text-[10px] shrink-0">
+                            {doc.documentType.replace(/_/g, " ")}
+                          </Badge>
+                        </div>
+
+                        {doc.notes && <p className="text-[11px] text-ink-muted line-clamp-2">{doc.notes}</p>}
+
+                        <div className="text-[11px] text-ink-muted space-y-0.5 pt-1 border-t border-ink-border/50">
+                          <div>Uploaded by: {doc.uploadedByName}</div>
+                          <div>Date: {new Date(doc.uploadedAt).toLocaleString()}</div>
+                          {doc.fileSize ? <div>Size: {Math.round(doc.fileSize / 1024)} KB</div> : null}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2">
+                          <div className="flex items-center gap-2">
+                            {isImage ? (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewDoc(doc)}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-purple hover:underline"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" />
+                                <span>View</span>
+                              </button>
+                            ) : (
+                              <a
+                                href={doc.fileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-purple hover:underline"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Open</span>
+                              </a>
+                            )}
+                            <a
+                              href={`${doc.fileUrl}?download=1`}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink hover:underline"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download</span>
+                            </a>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDocument(doc)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {previewDoc && (
+            <Dialog
+              open={Boolean(previewDoc)}
+              onClose={() => setPreviewDoc(null)}
+              title={previewDoc.title}
+            >
+              <div className="space-y-3">
+                <img
+                  src={previewDoc.fileUrl}
+                  alt={previewDoc.title}
+                  className="max-h-[70vh] w-auto mx-auto rounded-xl border border-ink-border"
+                />
+                <div className="flex justify-between items-center text-xs text-ink-muted">
+                  <span>
+                    Uploaded by {previewDoc.uploadedByName} on{" "}
+                    {new Date(previewDoc.uploadedAt).toLocaleString()}
+                  </span>
+                  <a
+                    href={`${previewDoc.fileUrl}?download=1`}
+                    className="inline-flex items-center gap-1 font-semibold text-brand-purple hover:underline"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Original</span>
+                  </a>
+                </div>
+              </div>
+            </Dialog>
+          )}
         </div>
       )}
 

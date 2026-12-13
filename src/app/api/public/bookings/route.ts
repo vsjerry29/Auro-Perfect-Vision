@@ -7,9 +7,9 @@ import {
   getEffectiveOfferingById,
   getEffectiveOfferings,
   getEffectiveTherapistById,
-  getIntakeTemplateForOffering,
-  getWeeklySchedule,
-  getLeaveExceptions,
+  getEffectiveIntakeTemplateForOffering,
+  getEffectiveWeeklySchedule,
+  getEffectiveLeaveExceptions,
 } from "@/lib/server/cms";
 import { getCurrentStaffSession } from "@/lib/server/auth";
 import { isMySQLConfigured } from "@/lib/server/mysql";
@@ -159,7 +159,7 @@ export async function POST(request: Request) {
     // 3. Weekly Clinic Operating Hours Check (public submissions)
     if (!isStaffAdmin) {
       const weekday = parsedDate.getUTCDay();
-      const weeklySchedule = getWeeklySchedule();
+      const weeklySchedule = await getEffectiveWeeklySchedule();
       const daySchedule = weeklySchedule.find((d) => d.dayOfWeek === weekday);
       if (!daySchedule || !daySchedule.active || daySchedule.slots.length === 0) {
         return NextResponse.json(
@@ -170,7 +170,7 @@ export async function POST(request: Request) {
     }
 
     // 4. Therapist Leave Exception Check
-    const leaves = getLeaveExceptions();
+    const leaves = await getEffectiveLeaveExceptions();
     const isOnLeave = leaves.some(
       (l) => l.date === date && (l.therapistId === therapist.id || l.therapistId === "all")
     );
@@ -187,7 +187,7 @@ export async function POST(request: Request) {
     const intakeAnswers =
       rawBody.intakeAnswers && typeof rawBody.intakeAnswers === "object" ? rawBody.intakeAnswers : {};
     if (!isStaffAdmin) {
-      const template = getIntakeTemplateForOffering(offering.id);
+      const template = await getEffectiveIntakeTemplateForOffering(offering.id);
       for (const field of template.fields) {
         if (!field.isRequired) continue;
         const val = intakeAnswers[field.fieldKey];

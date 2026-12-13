@@ -194,8 +194,10 @@ export interface TreatmentPlan {
 }
 
 export type ClinicalDocumentType =
-  | 'external_prescription'
+  | 'eye_examination_image'
   | 'oct_fundus_scan'
+  | 'external_prescription'
+  | 'clinical_report'
   | 'visual_field_chart'
   | 'referral_letter'
   | 'discharge_summary'
@@ -205,15 +207,21 @@ export interface ClinicalDocument {
   id: string;
   patientId: string;
   encounterId?: string;
+  assessmentId?: string;
   title: string;
   documentType: ClinicalDocumentType;
   fileUrl: string;
   fileName: string;
+  originalFileName?: string;
+  storedFileName?: string;
+  mimeType?: string;
   fileSize?: number;
   notes?: string;
   uploadedBy: string;
   uploadedByName: string;
   uploadedAt: string;
+  deletedAt?: string;
+  deletedBy?: string;
 }
 
 export interface ClinicalConsent {
@@ -245,6 +253,8 @@ export interface ClinicalAuditEvent {
     | 'AMENDED_SOAP_NOTE'
     | 'UPDATED_TREATMENT_PLAN'
     | 'UPLOADED_CLINICAL_DOCUMENT'
+    | 'VIEWED_CLINICAL_DOCUMENT'
+    | 'DELETED_CLINICAL_DOCUMENT'
     | 'RECORDED_CONSENT';
   timestamp: string;
   details?: Record<string, any>;

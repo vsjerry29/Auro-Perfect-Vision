@@ -413,7 +413,7 @@ export function BookingWizard({
                       : `${item.durationMinutes} mins`;
                     return (
                       <option key={item.id} value={item.id}>
-                        {item.title} ({durText} • {formatCurrency(item.price.inr, "INR")})
+                        {item.title} ({durText})
                       </option>
                     );
                   })}
@@ -437,11 +437,8 @@ export function BookingWizard({
                     </p>
                   </div>
                   <div className="sm:text-right shrink-0 space-y-0.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-brand-gray/70">
-                    <div className="font-sora text-lg font-extrabold text-brand-purple">
-                      {formatCurrency(selectedOffering.price.inr, "INR")}
-                    </div>
-                    <div className="inline-flex items-center gap-1 text-[11px] font-inter text-brand-secondary">
-                      <Clock className="w-3 h-3 text-brand-orange" />
+                    <div className="inline-flex items-center gap-1 text-xs font-sora font-bold text-brand-purple">
+                      <Clock className="w-3.5 h-3.5 text-brand-orange" />
                       <span>{selectedDurationLabel}</span>
                     </div>
                   </div>

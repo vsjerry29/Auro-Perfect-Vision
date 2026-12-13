@@ -110,21 +110,14 @@ export function OrderSummary({
         </div>
       </div>
 
-      {/* Total Breakdown (INR Only) */}
-      <div className="bg-[#FAF9FC] p-6 rounded-3xl border border-brand-gray/80 space-y-2.5">
-        <div className="flex items-baseline justify-between gap-4">
-          <div>
-            <span className="text-xs font-inter font-medium text-brand-secondary block">
-              Consultation Fee (INR)
-            </span>
-            <span className="text-[11px] font-inter text-brand-secondary/80">
-              No upfront online charge. Payment is settled upon clinic confirmation.
-            </span>
-          </div>
-          <span className="font-sora text-3xl font-extrabold text-brand-purple shrink-0">
-            {formatCurrency(totalPrice, "INR")}
-          </span>
-        </div>
+      {/* Appointment Confirmation Policy */}
+      <div className="bg-[#FAF9FC] p-5 rounded-3xl border border-brand-gray/80 space-y-1.5">
+        <span className="text-xs font-sora font-bold text-brand-charcoal block">
+          Appointment Request
+        </span>
+        <span className="text-[11px] font-inter text-brand-secondary/90 block leading-relaxed">
+          No upfront online charge. Our clinic team will confirm your appointment and share session details.
+        </span>
       </div>
 
       {/* Offline Payment Settlement Options */}

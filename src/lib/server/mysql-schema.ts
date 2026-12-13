@@ -571,7 +571,39 @@ export const MYSQL_SCHEMA_STATEMENTS = [
     sent_at DATETIME,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_notifications_status (status, scheduled_at)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
+  // 30. CLINICAL DOCUMENTS (Private EMR Attachments stored outside public webroot)
+  `CREATE TABLE IF NOT EXISTS clinical_documents (
+    id VARCHAR(64) PRIMARY KEY,
+    patient_id VARCHAR(64) NOT NULL,
+    encounter_id VARCHAR(64),
+    assessment_id VARCHAR(64),
+    title VARCHAR(255) NOT NULL,
+    document_type VARCHAR(64) NOT NULL,
+    mime_type VARCHAR(128) NOT NULL,
+    stored_file_name VARCHAR(255) NOT NULL,
+    original_file_name VARCHAR(255) NOT NULL,
+    file_size BIGINT NOT NULL DEFAULT 0,
+    notes TEXT,
+    uploaded_by VARCHAR(64) NOT NULL,
+    uploaded_by_name VARCHAR(255) NOT NULL,
+    uploaded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at DATETIME NULL,
+    deleted_by VARCHAR(64) NULL,
+    INDEX idx_cdoc_patient (patient_id),
+    INDEX idx_cdoc_encounter (encounter_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
+  // 31. BILLING TAX SETTINGS (Admin-configured optional tax settings)
+  `CREATE TABLE IF NOT EXISTS billing_settings (
+    id VARCHAR(64) PRIMARY KEY,
+    tax_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    tax_label VARCHAR(64) NOT NULL DEFAULT '',
+    tax_rate_percent DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
+    tax_registration_id VARCHAR(64) NOT NULL DEFAULT '',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 ];
 
 let schemaInitialized = false;
@@ -594,6 +626,38 @@ export async function initMySQLSchema(): Promise<{ success: boolean; tablesCreat
       await execute("ALTER TABLE staff_profiles ADD COLUMN invitation_expires_at DATETIME AFTER invitation_sent_at");
     } catch {
       // Column already exists or already up-to-date
+    }
+
+    const invoiceEnhancements = [
+      "ALTER TABLE invoices MODIFY COLUMN booking_id VARCHAR(64) NULL",
+      "ALTER TABLE invoices ADD COLUMN client_contact_id VARCHAR(64) NULL",
+      "ALTER TABLE invoices ADD COLUMN customer_name VARCHAR(255) NULL",
+      "ALTER TABLE invoices ADD COLUMN customer_email VARCHAR(255) NULL",
+      "ALTER TABLE invoices ADD COLUMN customer_phone VARCHAR(64) NULL",
+      "ALTER TABLE invoices ADD COLUMN invoice_date DATE NULL",
+      "ALTER TABLE invoices ADD COLUMN items_json JSON NULL",
+      "ALTER TABLE invoices ADD COLUMN subtotal_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE invoices ADD COLUMN discount_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE invoices ADD COLUMN tax_label VARCHAR(64) NULL",
+      "ALTER TABLE invoices ADD COLUMN tax_rate_percent DECIMAL(5, 2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE invoices ADD COLUMN tax_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE invoices ADD COLUMN payment_status VARCHAR(32) NOT NULL DEFAULT 'unpaid'",
+      "ALTER TABLE invoices ADD COLUMN payment_method VARCHAR(64) NULL",
+      "ALTER TABLE invoices ADD COLUMN paid_at DATETIME NULL",
+      "ALTER TABLE invoices ADD COLUMN paid_by_staff VARCHAR(255) NULL",
+      "ALTER TABLE invoices ADD COLUMN notes TEXT NULL",
+      "ALTER TABLE invoices ADD COLUMN created_by_staff_id VARCHAR(64) NULL",
+      "ALTER TABLE invoices ADD COLUMN created_by_staff_name VARCHAR(255) NULL",
+      "ALTER TABLE invoices ADD COLUMN finalized_at DATETIME NULL",
+      "ALTER TABLE invoices ADD COLUMN finalized_by_staff_name VARCHAR(255) NULL",
+      "ALTER TABLE invoices ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+    ];
+    for (const stmt of invoiceEnhancements) {
+      try {
+        await execute(stmt);
+      } catch {
+        // Column already exists
+      }
     }
 
     // Safe, idempotent migration of obsolete public-facing CMS branding/contact/CTA values in MySQL

@@ -495,7 +495,7 @@ export function getSiteContent(): SiteContent {
   return raw;
 }
 
-export async function getEffectiveSiteContent(): Promise<SiteContent> {
+export async function getEffectiveSiteContent(strict = false): Promise<SiteContent> {
   if (isMySQLConfigured()) {
     try {
       const dbContent = await db.dbGetSiteContent();
@@ -528,6 +528,9 @@ export async function getEffectiveSiteContent(): Promise<SiteContent> {
         return merged;
       }
     } catch (err: any) {
+      if (strict) {
+        throw new Error(`DATABASE_READ_FAILED: ${err.message}`);
+      }
       console.warn("[getEffectiveSiteContent MySQL Notice]:", err.message);
     }
   }
@@ -1124,4 +1127,697 @@ export function logAuditEvent(entry: Omit<AuditLogEntry, "id" | "timestamp">): A
   logs.unshift(newEntry);
   writeJsonFile("audit_logs.json", logs.slice(0, 200)); // retain last 200 log entries
   return newEntry;
+}
+
+// ==================== AUTHORITATIVE AWAITED MYSQL-FIRST CMS HELPERS ====================
+
+export async function saveEffectiveSiteContent(
+  data: Partial<SiteContent>,
+  expectedUpdatedAt?: string
+): Promise<SiteContent> {
+  const current = await getEffectiveSiteContent(isMySQLConfigured());
+  const { expectedUpdatedAt: _ignored, ...cleanData } = data as Partial<SiteContent> & {
+    expectedUpdatedAt?: string;
+  };
+  const updated: SiteContent = {
+    ...current,
+    ...cleanData,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveSiteContent(updated, expectedUpdatedAt);
+    cmsMemoryStore.set("site_content.json", saved);
+    return saved;
+  }
+
+  if (expectedUpdatedAt && current.updatedAt && current.updatedAt !== expectedUpdatedAt) {
+    throw new Error(
+      "CMS_CONFLICT: Site content was updated by another administrator. Please reload before saving."
+    );
+  }
+
+  writeJsonFile("site_content.json", updated);
+  return updated;
+}
+
+export async function saveEffectiveOffering(
+  offeringData: Partial<Offering> & { title: string }
+): Promise<Offering> {
+  const offerings = await getEffectiveOfferings(true);
+  let target: Offering;
+
+  if (offeringData.id) {
+    const idx = offerings.findIndex((o) => o.id === offeringData.id);
+    if (idx >= 0) {
+      target = { ...offerings[idx], ...offeringData };
+      offerings[idx] = target;
+    } else {
+      target = buildNewOfferingRecord(offeringData, offerings);
+      offerings.push(target);
+    }
+  } else {
+    target = buildNewOfferingRecord(offeringData, offerings);
+    offerings.push(target);
+  }
+
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveOffering(target);
+    cmsMemoryStore.set("offerings.json", offerings);
+    return saved;
+  }
+
+  writeJsonFile("offerings.json", offerings);
+  return target;
+}
+
+function buildNewOfferingRecord(
+  offeringData: Partial<Offering> & { title: string },
+  existingOfferings: Offering[]
+): Offering {
+  const id = offeringData.id || `off-${Date.now()}`;
+  const baseSlug =
+    offeringData.slug ||
+    offeringData.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+  let slug = baseSlug;
+  let counter = 1;
+  while (existingOfferings.some((o) => o.slug === slug && o.id !== id)) {
+    slug = `${baseSlug}-${counter++}`;
+  }
+
+  return {
+    id,
+    slug,
+    title: offeringData.title,
+    category: offeringData.category || "eye-yoga",
+    shortDescription: offeringData.shortDescription || "",
+    fullDescription: offeringData.fullDescription || offeringData.shortDescription || "",
+    durationMinutes: offeringData.durationMinutes || 60,
+    format: offeringData.format || "individual",
+    delivery: offeringData.delivery || "onsite",
+    price: offeringData.price || { inr: 2000, usd: 40, taxInclusive: true },
+    assignedTherapistIds: offeringData.assignedTherapistIds || ["therapist-1"],
+    maxCapacity: offeringData.maxCapacity || 1,
+    isFlagshipProgramme: Boolean(offeringData.isFlagshipProgramme),
+    featured: Boolean(offeringData.featured),
+    suitableFor: offeringData.suitableFor || ["General eye strain relief"],
+    whatToExpect: offeringData.whatToExpect || ["Guided ocular relaxation"],
+    programmeSyllabus: offeringData.programmeSyllabus || [],
+    imageUrl:
+      offeringData.imageUrl ||
+      "/images/hero-carousel/eye-yoga.webp",
+    isPublished: offeringData.isPublished !== undefined ? offeringData.isPublished : false,
+  };
+}
+
+export async function duplicateEffectiveOffering(id: string): Promise<Offering | null> {
+  const offerings = await getEffectiveOfferings(true);
+  const target = offerings.find((o) => o.id === id);
+  if (!target) return null;
+
+  return saveEffectiveOffering({
+    ...target,
+    id: `off-${Date.now()}`,
+    title: `${target.title} (Draft Copy)`,
+    slug: `${target.slug}-copy-${Date.now().toString().slice(-4)}`,
+    isPublished: false,
+    featured: false,
+  });
+}
+
+export async function deleteEffectiveOffering(id: string): Promise<boolean> {
+  const offerings = await getEffectiveOfferings(true);
+  const filtered = offerings.filter((o) => o.id !== id);
+  if (filtered.length === offerings.length) return false;
+
+  if (isMySQLConfigured()) {
+    const deleted = await db.dbDeleteOffering(id);
+    cmsMemoryStore.set("offerings.json", filtered);
+    return deleted;
+  }
+
+  writeJsonFile("offerings.json", filtered);
+  return true;
+}
+
+export async function saveEffectiveTherapist(
+  therapistData: Partial<Therapist> & { displayName: string }
+): Promise<Therapist> {
+  const therapists = await getEffectiveTherapists(true);
+  let target: Therapist;
+
+  if (therapistData.id) {
+    const idx = therapists.findIndex((t) => t.id === therapistData.id);
+    if (idx >= 0) {
+      target = { ...therapists[idx], ...therapistData };
+      therapists[idx] = target;
+    } else {
+      target = buildNewTherapistRecord(therapistData);
+      therapists.push(target);
+    }
+  } else {
+    target = buildNewTherapistRecord(therapistData);
+    therapists.push(target);
+  }
+
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveTherapist(target);
+    cmsMemoryStore.set("therapists.json", therapists);
+    return saved;
+  }
+
+  writeJsonFile("therapists.json", therapists);
+  return target;
+}
+
+function buildNewTherapistRecord(
+  therapistData: Partial<Therapist> & { displayName: string }
+): Therapist {
+  const id = therapistData.id || `therapist-${Date.now()}`;
+  const slug =
+    therapistData.slug ||
+    therapistData.displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+  return {
+    id,
+    slug,
+    displayName: therapistData.displayName,
+    roleTitle: therapistData.roleTitle || "Senior Ophthalmologist",
+    bio: therapistData.bio || "",
+    specialties: therapistData.specialties || [],
+    qualifications: therapistData.qualifications || "",
+    photoUrl: therapistData.photoUrl || "",
+    assignedOfferingIds: therapistData.assignedOfferingIds || [],
+    email: therapistData.email || "",
+    phone: therapistData.phone || "",
+    isPublished: therapistData.isPublished !== undefined ? therapistData.isPublished : true,
+  };
+}
+
+export async function archiveEffectiveTherapist(
+  therapistId: string,
+  options?: { force?: boolean; reassignToTherapistId?: string }
+): Promise<{
+  success: boolean;
+  blockedByBookings?: boolean;
+  upcomingCount?: number;
+  upcomingBookings?: Booking[];
+  therapist?: Therapist;
+  message?: string;
+}> {
+  const therapists = await getEffectiveTherapists(true);
+  const idx = therapists.findIndex((t) => t.id === therapistId);
+  if (idx < 0) return { success: false, message: "Therapist not found" };
+
+  const allBookings = await getEffectiveBookings();
+  const today = new Date().toISOString().split("T")[0];
+  const upcoming = allBookings.filter(
+    (b) => b.therapistId === therapistId && b.status !== "cancelled" && b.date >= today
+  );
+
+  if (upcoming.length > 0 && !options?.force && !options?.reassignToTherapistId) {
+    return {
+      success: false,
+      blockedByBookings: true,
+      upcomingCount: upcoming.length,
+      upcomingBookings: upcoming,
+      message: `Therapist has ${upcoming.length} upcoming appointments. Please reassign or cancel them before archiving.`,
+    };
+  }
+
+  if (options?.reassignToTherapistId) {
+    const targetTherapist = therapists.find((t) => t.id === options.reassignToTherapistId);
+    if (!targetTherapist) {
+      throw new Error("Target therapist not found for reassignment.");
+    }
+    for (const b of upcoming) {
+      const updatedBooking: Booking = {
+        ...b,
+        therapistId: targetTherapist.id,
+        therapistName: targetTherapist.displayName,
+      };
+      if (isMySQLConfigured()) {
+        await db.dbSaveBooking(updatedBooking);
+      }
+      saveBooking(updatedBooking);
+    }
+  }
+
+  const updated: Therapist = {
+    ...therapists[idx],
+    isArchived: true,
+    status: "archived",
+    isPublished: false,
+  };
+  therapists[idx] = updated;
+
+  if (isMySQLConfigured()) {
+    await db.dbSaveTherapist(updated);
+    cmsMemoryStore.set("therapists.json", therapists);
+    return { success: true, therapist: updated };
+  }
+
+  writeJsonFile("therapists.json", therapists);
+  return { success: true, therapist: updated };
+}
+
+export async function reactivateEffectiveTherapist(therapistId: string): Promise<{
+  success: boolean;
+  therapist?: Therapist;
+  message?: string;
+}> {
+  const therapists = await getEffectiveTherapists(true);
+  const idx = therapists.findIndex((t) => t.id === therapistId);
+  if (idx < 0) return { success: false, message: "Therapist not found" };
+
+  const updated: Therapist = {
+    ...therapists[idx],
+    isArchived: false,
+    status: "active",
+    isPublished: true,
+  };
+  therapists[idx] = updated;
+
+  if (isMySQLConfigured()) {
+    await db.dbSaveTherapist(updated);
+    cmsMemoryStore.set("therapists.json", therapists);
+    return { success: true, therapist: updated };
+  }
+
+  writeJsonFile("therapists.json", therapists);
+  return { success: true, therapist: updated };
+}
+
+export async function getEffectiveProgrammes(includeDrafts = true): Promise<Programme[]> {
+  if (isMySQLConfigured()) {
+    const dbProgs = await db.dbGetAllProgrammes(includeDrafts);
+    if (dbProgs.length > 0) {
+      if (includeDrafts) cmsMemoryStore.set("programmes.json", dbProgs);
+      return dbProgs;
+    }
+  }
+  return getAllProgrammes(includeDrafts);
+}
+
+export async function saveEffectiveProgramme(
+  data: Partial<Programme> & { title: string }
+): Promise<Programme> {
+  const programmes = await getEffectiveProgrammes(true);
+  let target: Programme;
+
+  if (data.id) {
+    const idx = programmes.findIndex((p) => p.id === data.id);
+    if (idx >= 0) {
+      target = { ...programmes[idx], ...data, updatedAt: new Date().toISOString() };
+      programmes[idx] = target;
+    } else {
+      target = buildNewProgrammeRecord(data, programmes);
+      programmes.push(target);
+    }
+  } else {
+    target = buildNewProgrammeRecord(data, programmes);
+    programmes.push(target);
+  }
+
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveProgramme(target);
+    cmsMemoryStore.set("programmes.json", programmes);
+    return saved;
+  }
+
+  writeJsonFile("programmes.json", programmes);
+  return target;
+}
+
+function buildNewProgrammeRecord(
+  data: Partial<Programme> & { title: string },
+  existing: Programme[]
+): Programme {
+  const id = data.id || `prog-${Date.now()}`;
+  const baseSlug = data.slug || data.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  let slug = baseSlug;
+  let counter = 1;
+  while (existing.some((p) => p.slug === slug && p.id !== id)) {
+    slug = `${baseSlug}-${counter++}`;
+  }
+
+  return {
+    id,
+    slug,
+    title: data.title,
+    shortDescription: data.shortDescription || "",
+    fullDescription: data.fullDescription || "",
+    durationLabel: data.durationLabel || "7 Days / 6 Nights",
+    durationDays: data.durationDays || 7,
+    dailySessionMinutes: data.dailySessionMinutes || 180,
+    format: data.format || "group",
+    delivery: data.delivery || "onsite",
+    priceINR: data.priceINR || 28000,
+    priceUSD: data.priceUSD || 420,
+    leadFacilitatorIds: data.leadFacilitatorIds || ["therapist-1"],
+    location:
+      data.location ||
+      "Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.",
+    maxCapacity: data.maxCapacity || 12,
+    imageUrl: data.imageUrl || "/images/hero-carousel/eye-yoga.webp",
+    itinerary: data.itinerary || [],
+    inclusions: data.inclusions || [],
+    preparationGuidelines: data.preparationGuidelines || [],
+    cohorts: data.cohorts || [],
+    isPublished: data.isPublished !== undefined ? data.isPublished : false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function duplicateEffectiveProgramme(id: string): Promise<Programme | null> {
+  const programmes = await getEffectiveProgrammes(true);
+  const target = programmes.find((p) => p.id === id);
+  if (!target) return null;
+
+  return saveEffectiveProgramme({
+    ...target,
+    id: undefined,
+    slug: `${target.slug}-copy-${Date.now().toString().slice(-4)}`,
+    title: `${target.title} (Cohort Copy)`,
+    isPublished: false,
+  });
+}
+
+export async function deleteEffectiveProgramme(id: string): Promise<boolean> {
+  const programmes = await getEffectiveProgrammes(true);
+  const filtered = programmes.filter((p) => p.id !== id);
+  if (isMySQLConfigured()) {
+    const deleted = await db.dbDeleteProgramme(id);
+    cmsMemoryStore.set("programmes.json", filtered);
+    return deleted;
+  }
+  writeJsonFile("programmes.json", filtered);
+  return true;
+}
+
+export async function getEffectiveBlogPosts(includeDrafts = true): Promise<BlogPost[]> {
+  if (isMySQLConfigured()) {
+    try {
+      const dbBlogs = await db.dbGetAllBlogPosts(includeDrafts);
+      if (dbBlogs.length > 0) {
+        if (includeDrafts) cmsMemoryStore.set("blog_posts.json", dbBlogs);
+        return dbBlogs;
+      }
+    } catch (err: any) {
+      console.warn("[getEffectiveBlogPosts MySQL Notice]:", err.message);
+    }
+  }
+  return getAllBlogPosts(includeDrafts);
+}
+
+export async function getEffectiveBlogPostBySlug(slug: string): Promise<BlogPost | undefined> {
+  if (isMySQLConfigured()) {
+    try {
+      const found = await db.dbGetBlogPostBySlug(slug);
+      if (found) return found;
+    } catch (err: any) {
+      console.warn("[getEffectiveBlogPostBySlug MySQL Notice]:", err.message);
+    }
+  }
+  return getBlogPostBySlug(slug);
+}
+
+export async function saveEffectiveBlogPost(
+  postData: Partial<BlogPost> & { title: string }
+): Promise<BlogPost> {
+  const blogs = await getEffectiveBlogPosts(true);
+  let target: BlogPost;
+
+  if (postData.id) {
+    const idx = blogs.findIndex((b) => b.id === postData.id);
+    if (idx >= 0) {
+      target = { ...blogs[idx], ...postData };
+      blogs[idx] = target;
+    } else {
+      target = {
+        id: postData.id,
+        slug: postData.slug || postData.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        title: postData.title,
+        excerpt: postData.excerpt || "",
+        content: postData.content || "",
+        category: postData.category || "Eye Wellness",
+        readTime: postData.readTime || "4 min read",
+        publishedDate: postData.publishedDate || new Date().toISOString().split("T")[0],
+        authorName: postData.authorName || "Auro Perfect Vision",
+        coverImage: postData.coverImage || "/images/hero-carousel/eye-yoga.webp",
+        isPublished: postData.isPublished !== undefined ? postData.isPublished : false,
+      };
+      blogs.unshift(target);
+    }
+  } else {
+    target = {
+      id: `blog-${Date.now()}`,
+      slug: postData.slug || postData.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      title: postData.title,
+      excerpt: postData.excerpt || "",
+      content: postData.content || "",
+      category: postData.category || "Eye Wellness",
+      readTime: postData.readTime || "4 min read",
+      publishedDate: postData.publishedDate || new Date().toISOString().split("T")[0],
+      authorName: postData.authorName || "Auro Perfect Vision",
+      coverImage: postData.coverImage || "/images/hero-carousel/eye-yoga.webp",
+      isPublished: postData.isPublished !== undefined ? postData.isPublished : false,
+    };
+    blogs.unshift(target);
+  }
+
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveBlogPost(target);
+    cmsMemoryStore.set("blog_posts.json", blogs);
+    return saved;
+  }
+
+  writeJsonFile("blog_posts.json", blogs);
+  return target;
+}
+
+export async function getEffectiveMediaAssets(): Promise<MediaAsset[]> {
+  if (isMySQLConfigured()) {
+    const dbMedia = await db.dbGetAllMediaAssets();
+    if (dbMedia.length > 0) {
+      cmsMemoryStore.set("media_assets.json", dbMedia);
+      return dbMedia;
+    }
+  }
+  return getAllMediaAssets();
+}
+
+export async function saveEffectiveMediaAsset(
+  asset: Omit<MediaAsset, "id" | "createdAt"> & { id?: string }
+): Promise<MediaAsset> {
+  const assets = await getEffectiveMediaAssets();
+  const newAsset: MediaAsset = {
+    ...asset,
+    id: asset.id || `media-${Date.now()}`,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveMediaAsset(newAsset);
+    assets.unshift(saved);
+    cmsMemoryStore.set("media_assets.json", assets);
+    return saved;
+  }
+
+  assets.unshift(newAsset);
+  writeJsonFile("media_assets.json", assets);
+  return newAsset;
+}
+
+export async function deleteEffectiveMediaAsset(id: string): Promise<boolean> {
+  const assets = await getEffectiveMediaAssets();
+  const filtered = assets.filter((a) => a.id !== id);
+  if (isMySQLConfigured()) {
+    const deleted = await db.dbDeleteMediaAsset(id);
+    cmsMemoryStore.set("media_assets.json", filtered);
+    return deleted;
+  }
+  writeJsonFile("media_assets.json", filtered);
+  return true;
+}
+
+export async function getEffectiveWeeklySchedule(): Promise<RecurringScheduleDay[]> {
+  if (isMySQLConfigured()) {
+    try {
+      const dbSched = await db.dbGetWeeklySchedule("global");
+      if (dbSched.length > 0) {
+        cmsMemoryStore.set("weekly_schedule.json", dbSched);
+        return dbSched;
+      }
+    } catch (err: any) {
+      console.warn("[getEffectiveWeeklySchedule MySQL Notice]:", err.message);
+    }
+  }
+  return getWeeklySchedule();
+}
+
+export async function saveEffectiveWeeklySchedule(
+  schedule: RecurringScheduleDay[]
+): Promise<RecurringScheduleDay[]> {
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveWeeklySchedule(schedule, "global");
+    cmsMemoryStore.set("weekly_schedule.json", saved);
+    return saved;
+  }
+  saveWeeklySchedule(schedule);
+  return schedule;
+}
+
+export async function getEffectiveLeaveExceptions(): Promise<LeaveException[]> {
+  if (isMySQLConfigured()) {
+    try {
+      const dbLeaves = await db.dbGetLeaveExceptions();
+      cmsMemoryStore.set("leave_exceptions.json", dbLeaves);
+      return dbLeaves;
+    } catch (err: any) {
+      console.warn("[getEffectiveLeaveExceptions MySQL Notice]:", err.message);
+    }
+  }
+  return getLeaveExceptions();
+}
+
+export async function addEffectiveLeaveException(
+  date: string,
+  reason: string,
+  therapistId = "therapist-1"
+): Promise<LeaveException> {
+  const newLeave: LeaveException = {
+    id: `leave-${Date.now()}`,
+    therapistId,
+    date,
+    reason: reason || "Scheduled Leave",
+    allDay: true,
+  };
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveLeaveException(newLeave);
+    const leaves = await getEffectiveLeaveExceptions();
+    cmsMemoryStore.set("leave_exceptions.json", leaves);
+    return saved;
+  }
+  return addLeaveException(date, reason, therapistId);
+}
+
+export async function removeEffectiveLeaveException(id: string): Promise<void> {
+  if (isMySQLConfigured()) {
+    await db.dbDeleteLeaveException(id);
+    const leaves = await getEffectiveLeaveExceptions();
+    cmsMemoryStore.set("leave_exceptions.json", leaves);
+    return;
+  }
+  removeLeaveException(id);
+}
+
+export async function getEffectiveIntakeTemplates(): Promise<IntakeTemplate[]> {
+  if (isMySQLConfigured()) {
+    try {
+      const dbTpls = await db.dbGetIntakeTemplates();
+      if (dbTpls.length > 0) {
+        cmsMemoryStore.set("intake_templates.json", dbTpls);
+        return dbTpls;
+      }
+    } catch (err: any) {
+      console.warn("[getEffectiveIntakeTemplates MySQL Notice]:", err.message);
+    }
+  }
+  return getIntakeTemplates();
+}
+
+export async function getEffectiveIntakeTemplateForOffering(
+  offeringId: string
+): Promise<IntakeTemplate> {
+  const templates = await getEffectiveIntakeTemplates();
+  const found = templates.find((t) => t.offeringId === offeringId);
+  if (found) return found;
+  return getIntakeTemplateForOffering(offeringId);
+}
+
+export async function saveEffectiveIntakeTemplate(
+  offeringId: string,
+  fields: any[]
+): Promise<IntakeTemplate> {
+  const templates = await getEffectiveIntakeTemplates();
+  const idx = templates.findIndex((t) => t.offeringId === offeringId);
+  const updated: IntakeTemplate =
+    idx >= 0
+      ? { ...templates[idx], version: templates[idx].version + 1, fields }
+      : { id: `tpl-${Date.now()}`, offeringId, version: 1, isPublished: true, fields };
+
+  if (isMySQLConfigured()) {
+    const saved = await db.dbSaveIntakeTemplate(updated);
+    if (idx >= 0) templates[idx] = saved;
+    else templates.push(saved);
+    cmsMemoryStore.set("intake_templates.json", templates);
+    return saved;
+  }
+
+  return saveIntakeTemplate(offeringId, fields);
+}
+
+export async function getEffectiveCmsRevisions(
+  sectionKey = "global_settings"
+): Promise<CmsRevision[]> {
+  if (isMySQLConfigured()) {
+    return await db.dbGetCmsRevisions(sectionKey);
+  }
+  return getCmsRevisions(sectionKey);
+}
+
+export async function createEffectiveCmsRevision(
+  sectionKey: string,
+  title: string,
+  snapshot: Record<string, any>,
+  staffUser: { id: string; fullName: string }
+): Promise<CmsRevision> {
+  const rev: CmsRevision = {
+    id: `rev-${Date.now()}`,
+    sectionKey,
+    title,
+    snapshotJson: snapshot,
+    authorStaffId: staffUser.id,
+    authorStaffName: staffUser.fullName,
+    createdAt: new Date().toISOString(),
+  };
+  if (isMySQLConfigured()) {
+    return await db.dbCreateCmsRevision(rev);
+  }
+  return createCmsRevision(sectionKey, title, snapshot, staffUser);
+}
+
+export async function rollbackEffectiveCmsRevision(revisionId: string): Promise<boolean> {
+  const revisions = await getEffectiveCmsRevisions("global_settings");
+  const target = revisions.find((r) => r.id === revisionId);
+  if (!target) return false;
+  if (target.sectionKey === "global_settings") {
+    await saveEffectiveSiteContent(target.snapshotJson as Partial<SiteContent>);
+    return true;
+  }
+  return false;
+}
+
+export async function logEffectiveAuditEvent(
+  entry: Omit<AuditLogEntry, "id" | "timestamp">
+): Promise<AuditLogEntry> {
+  const newEntry: AuditLogEntry = {
+    ...entry,
+    id: `audit-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+  };
+  if (isMySQLConfigured()) {
+    try {
+      await db.dbLogAuditEvent(newEntry);
+    } catch (err: any) {
+      console.warn("[Audit Log DB Warning]:", err.message);
+    }
+    return newEntry;
+  }
+  return logAuditEvent(entry);
 }

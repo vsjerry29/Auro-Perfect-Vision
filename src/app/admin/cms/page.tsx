@@ -138,13 +138,18 @@ export default function AdminCmsPage() {
       const res = await fetch("/api/admin/cms", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(siteContent),
+        body: JSON.stringify({
+          ...siteContent,
+          expectedUpdatedAt: siteContent.updatedAt,
+        }),
       });
-      if (res.ok) {
-        showToast("Homepage and CMS settings published to live website!");
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        if (data.content) setSiteContent(data.content);
+        showToast("Homepage and CMS settings saved to MySQL!");
         await fetchSiteContent();
       } else {
-        alert("Error saving site content");
+        alert(data?.error || "Error saving site content to database");
       }
     } catch {
       alert("Network error saving site content");

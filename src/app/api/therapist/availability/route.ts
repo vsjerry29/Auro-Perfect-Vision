@@ -1,20 +1,26 @@
 import { NextResponse } from "next/server";
 import { getCurrentStaffSession } from "@/lib/server/auth";
-import { getWeeklySchedule, saveWeeklySchedule } from "@/lib/server/cms";
+import { getEffectiveWeeklySchedule, saveEffectiveWeeklySchedule } from "@/lib/server/cms";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
-  if (!session || (session.role !== "therapist" && session.role !== "admin")) {
+  if (
+    !session ||
+    (session.role !== "therapist" && session.role !== "admin" && session.role !== "super_admin")
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const schedule = getWeeklySchedule();
+  const schedule = await getEffectiveWeeklySchedule();
   return NextResponse.json({ schedule });
 }
 
 export async function PUT(request: Request) {
   const session = await getCurrentStaffSession();
-  if (!session || (session.role !== "therapist" && session.role !== "admin")) {
+  if (
+    !session ||
+    (session.role !== "therapist" && session.role !== "admin" && session.role !== "super_admin")
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -24,9 +30,12 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Schedule array required" }, { status: 400 });
     }
 
-    saveWeeklySchedule(body.schedule);
-    return NextResponse.json({ success: true, schedule: body.schedule });
+    const saved = await saveEffectiveWeeklySchedule(body.schedule);
+    return NextResponse.json({ success: true, schedule: saved });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error saving schedule" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error saving schedule" },
+      { status: 500 }
+    );
   }
 }

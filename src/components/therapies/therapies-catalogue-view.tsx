@@ -80,7 +80,7 @@ export function TherapiesCatalogueView({ initialOfferings }: TherapiesCatalogueV
               <span>Centre for Integral Vision Care • Pondicherry</span>
             </div>
             <h1 className="font-sora text-3xl sm:text-4xl lg:text-5xl font-extrabold text-brand-charcoal tracking-tight">
-              Explore Vision Therapies & <span className="text-brand-purple">Programmes</span>
+              Explore Our Vision <span className="text-brand-purple">Services</span>
             </h1>
             <p className="font-inter text-base text-brand-secondary leading-relaxed">
               Discover non-invasive optical conditioning, Bates relaxation methods, and intensive vision retreats tailored for students, screen professionals, and children.
@@ -282,15 +282,15 @@ export function TherapiesCatalogueView({ initialOfferings }: TherapiesCatalogueV
                       </p>
                     </div>
 
-                    {/* Price and Action Strip */}
+                    {/* Duration and Action Strip */}
                     <div className="pt-4 border-t border-brand-gray/80 flex items-center justify-between gap-3">
                       <div>
                         <span className="text-[10px] uppercase font-inter font-bold tracking-wider text-brand-secondary block">
-                          Fee
+                          Session
                         </span>
                         <div className="flex items-baseline gap-1">
-                          <span className="font-sora text-xl font-extrabold text-brand-purple">
-                            {formatCurrency(offering.price.inr, "INR")}
+                          <span className="font-sora text-sm font-bold text-brand-purple capitalize">
+                            {offering.format} • {offering.delivery}
                           </span>
                         </div>
                       </div>

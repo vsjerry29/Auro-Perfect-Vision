@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getCurrentStaffSession } from "@/lib/server/auth";
-import { getAllBlogPosts, saveBlogPost } from "@/lib/server/cms";
+import {
+  getEffectiveBlogPosts,
+  saveEffectiveBlogPost,
+  logEffectiveAuditEvent,
+} from "@/lib/server/cms";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -8,8 +13,15 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const blogs = getAllBlogPosts(true);
-  return NextResponse.json({ blogs });
+  try {
+    const blogs = await getEffectiveBlogPosts(true);
+    return NextResponse.json({ blogs });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to load blog posts" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -24,9 +36,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });
     }
 
-    const saved = saveBlogPost(body);
+    const saved = await saveEffectiveBlogPost(body);
+    await logEffectiveAuditEvent({
+      staffId: session.userId,
+      staffEmail: session.email,
+      staffName: session.fullName,
+      action: body.id ? "BLOG_UPDATED" : "BLOG_CREATED",
+      entityType: "BlogPost",
+      entityId: saved.id,
+      details: { title: saved.title },
+    });
+    try {
+      revalidatePath("/", "page");
+      revalidatePath("/blogs", "page");
+      revalidatePath(`/blogs/${saved.slug}`, "page");
+    } catch {}
     return NextResponse.json({ success: true, post: saved });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error saving article" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error saving article" },
+      { status: 500 }
+    );
   }
 }

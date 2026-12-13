@@ -3,9 +3,7 @@ import { getCurrentStaffSession } from "@/lib/server/auth";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import { isMySQLConfigured } from "@/lib/server/mysql";
-import * as db from "@/lib/server/mysql-db";
-import { saveMediaAsset, logAuditEvent } from "@/lib/server/cms";
+import { saveEffectiveMediaAsset, logEffectiveAuditEvent } from "@/lib/server/cms";
 import { getPersistentUploadDir, isSafeSvg } from "@/lib/server/storage-engine";
 
 // Strict allowed MIME types for holistic eye wellness platform
@@ -92,39 +90,28 @@ export async function POST(request: Request) {
 
     const publicUrl = `/uploads/${filename}`;
 
-    // Record metadata in CMS / MySQL
-    try {
-      const mediaRecord = {
-        id: `media-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
-        fileName: filename,
-        originalName: file.name || filename,
-        publicUrl,
-        fileSizeBytes: file.size,
-        mimeType: file.type,
-        altText: file.name || "Auro Perfect Vision Media Asset",
-        uploadedByStaffId: session.userId,
-        uploadedByStaffName: session.fullName,
-        createdAt: new Date().toISOString(),
-      };
+    // Record metadata durably in CMS / MySQL (fail loudly if persistence fails)
+    const mediaRecord = await saveEffectiveMediaAsset({
+      id: `media-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
+      fileName: filename,
+      originalName: file.name || filename,
+      publicUrl,
+      fileSizeBytes: file.size,
+      mimeType: file.type,
+      altText: file.name || "Auro Perfect Vision Media Asset",
+      uploadedByStaffId: session.userId,
+      uploadedByStaffName: session.fullName,
+    });
 
-      saveMediaAsset(mediaRecord);
-
-      if (isMySQLConfigured()) {
-        await db.dbSaveMediaAsset(mediaRecord);
-      }
-
-      logAuditEvent({
-        staffId: session.userId,
-        staffEmail: session.email,
-        staffName: session.fullName,
-        action: "MEDIA_UPLOADED",
-        entityType: "MediaAsset",
-        entityId: mediaRecord.id,
-        details: { url: publicUrl, filename, size: file.size, mimeType: file.type },
-      });
-    } catch (dbErr: any) {
-      console.warn("[Media Metadata DB Warning]:", dbErr.message);
-    }
+    await logEffectiveAuditEvent({
+      staffId: session.userId,
+      staffEmail: session.email,
+      staffName: session.fullName,
+      action: "MEDIA_UPLOADED",
+      entityType: "MediaAsset",
+      entityId: mediaRecord.id,
+      details: { url: publicUrl, filename, size: file.size, mimeType: file.type },
+    });
 
     return NextResponse.json({
       success: true,

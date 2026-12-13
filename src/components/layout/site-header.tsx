@@ -186,7 +186,7 @@ export function SiteHeader() {
                       : "text-brand-charcoal hover:text-brand-purple"
                   }`}
                 >
-                  Therapies & Retreats
+                  Our Services
                 </Link>
                 <button
                   type="button"
@@ -324,7 +324,7 @@ export function SiteHeader() {
                 onClick={() => setMobileOpen(false)}
                 className="py-2.5 px-3 rounded-lg text-sm font-semibold text-brand-purple bg-brand-lavender/40 flex justify-between items-center"
               >
-                <span>Therapies & Retreats</span>
+                <span>Our Services</span>
                 <span className="text-[10px] font-mono bg-brand-purple text-white px-2 py-0.5 rounded-full">
                   6 Services
                 </span>

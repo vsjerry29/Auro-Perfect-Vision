@@ -2,28 +2,36 @@ import { NextResponse } from "next/server";
 import {
   getEffectiveOfferings,
   getEffectiveTherapists,
-  getAllBlogPosts,
+  getEffectiveBlogPosts,
   getEffectiveSiteContent,
-  getIntakeTemplates,
-  getWeeklySchedule,
-  getLeaveExceptions,
+  getEffectiveIntakeTemplates,
+  getEffectiveWeeklySchedule,
+  getEffectiveLeaveExceptions,
   getEffectiveBookings,
 } from "@/lib/server/cms";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const [offerings, therapists, siteContent, allBookings] = await Promise.all([
-    getEffectiveOfferings(false), // strictly published only
-    getEffectiveTherapists(false), // strictly published & active only
+  const [
+    offerings,
+    therapists,
+    blogs,
+    siteContent,
+    intakeTemplates,
+    weeklySchedule,
+    leaveExceptions,
+    allBookings,
+  ] = await Promise.all([
+    getEffectiveOfferings(false),
+    getEffectiveTherapists(false),
+    getEffectiveBlogPosts(false),
     getEffectiveSiteContent(),
+    getEffectiveIntakeTemplates(),
+    getEffectiveWeeklySchedule(),
+    getEffectiveLeaveExceptions(),
     getEffectiveBookings(),
   ]);
-
-  const blogs = getAllBlogPosts(false); // strictly published only
-  const intakeTemplates = getIntakeTemplates();
-  const weeklySchedule = getWeeklySchedule();
-  const leaveExceptions = getLeaveExceptions();
 
   // Sanitized occupied slot pairs only (never expose client PII publicly)
   const bookedSlots = allBookings

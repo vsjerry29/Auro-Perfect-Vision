@@ -1290,6 +1290,229 @@ async function runRegressionSuite() {
     assert(clientAck, "Customer acknowledgment email log must be recorded");
   });
 
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log("\nSECTION 10: CMS PERSISTENCE, MANUAL INVOICES & PRIVATE EMR ATTACHMENTS");
+  // ───────────────────────────────────────────────────────────────────────────
+
+  const {
+    saveEffectiveSiteContent,
+  } = require("../../src/lib/server/cms");
+  const {
+    createEffectiveManualInvoice,
+    updateEffectiveDraftInvoice,
+    finalizeEffectiveInvoice,
+    recordEffectiveInvoicePayment,
+    saveEffectiveBillingSettings,
+  } = require("../../src/lib/server/invoices");
+  const {
+    validateClinicalFileSignature,
+    resolveSafeClinicalFilePath,
+    authorizeClinicalPatientAccess,
+  } = require("../../src/lib/server/clinical-files");
+  const {
+    getDocumentsByPatientId,
+    saveClinicalDocument,
+    softDeleteClinicalDocument,
+  } = require("../../src/lib/server/emr");
+
+  await test("CMS persistence enforces optimistic concurrency (CMS_CONFLICT on stale updatedAt)", async () => {
+    const initial = await getEffectiveSiteContent();
+    assert(initial.updatedAt, "Site content must expose updatedAt");
+    const saved = await saveEffectiveSiteContent(
+      { aboutHeading: "Updated Heading Test" },
+      initial.updatedAt
+    );
+    assert.strictEqual(saved.aboutHeading, "Updated Heading Test");
+
+    let conflictCaught = false;
+    try {
+      await saveEffectiveSiteContent(
+        { aboutHeading: "Stale Overwrite Attempt" },
+        "2000-01-01T00:00:00.000Z"
+      );
+    } catch (err: any) {
+      conflictCaught = Boolean(err?.message?.includes("CMS_CONFLICT"));
+    }
+    assert.strictEqual(conflictCaught, true, "Stale expectedUpdatedAt must trigger CMS_CONFLICT");
+  });
+
+  await test("Manual INR invoice lifecycle: draft -> edit -> finalize -> immutability -> explicit payment separation", async () => {
+    const staff = { userId: "admin-1", email: "admin@auroperfectvision.com", fullName: "Test Admin" };
+    await saveEffectiveBillingSettings(
+      { taxEnabled: true, taxLabel: "GST", taxRatePercent: 5, taxRegistrationId: "" },
+      staff
+    );
+
+    const draft = await createEffectiveManualInvoice(
+      {
+        customerName: "Anand Krishnan",
+        customerEmail: "anand@example.com",
+        items: [{ description: "Comprehensive Eye Exam", quantity: 1, unitPriceINR: 1200 }],
+        discountAmount: 200,
+        applyConfiguredTax: true,
+        finalize: false,
+      },
+      staff
+    );
+    assert.strictEqual(draft.status, "draft");
+    assert.strictEqual(draft.paymentStatus, "unpaid");
+    assert.strictEqual(draft.subtotalAmount, 1200);
+    assert.strictEqual(draft.discountAmount, 200);
+    assert.strictEqual(draft.taxAmount, 50); // 5% of (1200 - 200)
+    assert.strictEqual(draft.totalAmount, 1050);
+
+    // Duplicate invoice number check
+    let dupRejected = false;
+    try {
+      await createEffectiveManualInvoice(
+        {
+          invoiceNumber: draft.invoiceNumber,
+          customerName: "Duplicate Test",
+          items: [{ description: "Consult", quantity: 1, unitPriceINR: 500 }],
+        },
+        staff
+      );
+    } catch (err: any) {
+      dupRejected = Boolean(err?.message?.includes("DUPLICATE_INVOICE"));
+    }
+    assert.strictEqual(dupRejected, true, "Duplicate invoice number must be rejected");
+
+    // Update draft
+    const updatedDraft = await updateEffectiveDraftInvoice(
+      draft.id,
+      {
+        customerName: "Anand Krishnan",
+        items: [{ description: "Comprehensive Eye Exam", quantity: 2, unitPriceINR: 1000 }],
+        discountAmount: 0,
+        applyConfiguredTax: false,
+      },
+      staff
+    );
+    assert.strictEqual(updatedDraft.totalAmount, 2000);
+
+    // Finalize (must remain unpaid!)
+    const finalized = await finalizeEffectiveInvoice(draft.id, staff);
+    assert.strictEqual(finalized.status, "issued");
+    assert.strictEqual(finalized.paymentStatus, "unpaid");
+
+    // Immutability check: editing finalized invoice must fail
+    let editFinalizedBlocked = false;
+    try {
+      await updateEffectiveDraftInvoice(
+        draft.id,
+        {
+          customerName: "Tamper",
+          items: [{ description: "Tamper", quantity: 1, unitPriceINR: 100 }],
+        },
+        staff
+      );
+    } catch (err: any) {
+      editFinalizedBlocked = Boolean(err?.message?.includes("INVOICE_FINALIZED"));
+    }
+    assert.strictEqual(editFinalizedBlocked, true, "Finalized invoice must be immutable");
+
+    // Explicit payment recording
+    const paid = await recordEffectiveInvoicePayment(draft.id, "upi", staff);
+    assert.strictEqual(paid.status, "paid");
+    assert.strictEqual(paid.paymentStatus, "paid");
+    assert.strictEqual(paid.paymentMethod, "upi");
+
+    // Duplicate payment check
+    let dupPaymentBlocked = false;
+    try {
+      await recordEffectiveInvoicePayment(draft.id, "cash", staff);
+    } catch (err: any) {
+      dupPaymentBlocked = Boolean(err?.message?.includes("INVOICE_ALREADY_PAID"));
+    }
+    assert.strictEqual(dupPaymentBlocked, true, "Duplicate payment must be blocked");
+  });
+
+  await test("Private EMR clinical attachment validation, path traversal protection, IDOR and audit logging", async () => {
+    // Reject spoofed/executable payloads
+    const fakePng = validateClinicalFileSignature(Buffer.from("<script>alert(1)</script>"), "image/png");
+    assert.strictEqual(fakePng.valid, false, "Spoofed PNG containing HTML/script must be rejected");
+
+    const svgRejected = validateClinicalFileSignature(Buffer.from("<svg></svg>"), "image/svg+xml");
+    assert.strictEqual(svgRejected.valid, false, "SVG must be rejected for clinical uploads");
+
+    // Accept valid PNG & PDF magic bytes
+    const validPng = validateClinicalFileSignature(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
+      "image/png"
+    );
+    assert.strictEqual(validPng.valid, true);
+    assert.strictEqual(validPng.ext, ".png");
+
+    const validPdf = validateClinicalFileSignature(Buffer.from("%PDF-1.7\n"), "application/pdf");
+    assert.strictEqual(validPdf.valid, true);
+
+    // Path traversal guard
+    let traversalBlocked = false;
+    try {
+      resolveSafeClinicalFilePath("../secret.txt");
+    } catch {
+      traversalBlocked = true;
+    }
+    assert.strictEqual(traversalBlocked, true, "Path traversal must be blocked");
+
+    // Save + IDOR check + soft delete + audit trail
+    const chartBefore = await getPatientChart("patient-1");
+    assert(chartBefore.patient, "Seed patient-1 must exist");
+
+    const unassignedTherapistAuth = await authorizeClinicalPatientAccess(
+      {
+        userId: "staff-unassigned",
+        email: "other@auroperfectvision.com",
+        fullName: "Other Therapist",
+        role: "therapist",
+        therapistId: "therapist-nonexistent",
+        expiresAt: Date.now() + 60000,
+      },
+      "patient-1"
+    );
+    assert.strictEqual(unassignedTherapistAuth.authorized, false);
+    assert.strictEqual(unassignedTherapistAuth.status, 403);
+
+    const docId = `doc-test-${Date.now()}`;
+    await saveClinicalDocument({
+      id: docId,
+      patientId: "patient-1",
+      title: "Fundus Scan Test",
+      documentType: "oct_fundus_scan",
+      fileUrl: `/api/admin/emr/documents/${docId}/file`,
+      fileName: "fundus.png",
+      originalFileName: "fundus.png",
+      storedFileName: `${docId}.png`,
+      mimeType: "image/png",
+      fileSize: 2048,
+      uploadedBy: "admin-1",
+      uploadedByName: "Test Admin",
+      uploadedAt: new Date().toISOString(),
+    });
+
+    const docsAfterSave = await getDocumentsByPatientId("patient-1");
+    assert(docsAfterSave.some((d: any) => d.id === docId), "Saved clinical document must appear in patient documents");
+
+    const deleted = await softDeleteClinicalDocument(docId, {
+      userId: "admin-1",
+      fullName: "Test Admin",
+    });
+    assert.strictEqual(deleted, true);
+
+    const docsAfterDelete = await getDocumentsByPatientId("patient-1");
+    assert(!docsAfterDelete.some((d: any) => d.id === docId), "Soft-deleted clinical document must be hidden");
+
+    const chartAfter = await getPatientChart("patient-1");
+    assert(
+      chartAfter.auditLogs.some((l: any) => l.action === "UPLOADED_CLINICAL_DOCUMENT"),
+      "Upload audit event must be logged"
+    );
+    assert(
+      chartAfter.auditLogs.some((l: any) => l.action === "DELETED_CLINICAL_DOCUMENT"),
+      "Delete audit event must be logged"
+    );
+  });
+
   console.log("\n========================================================");
   console.log(`  REGRESSION SUITE COMPLETED: ${passedTests}/${totalTests} TESTS PASSED`);
   if (failedTests.length > 0) {

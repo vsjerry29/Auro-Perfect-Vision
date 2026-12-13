@@ -14,17 +14,19 @@ import { FinalCtaBanner } from "@/components/public/final-cta-banner";
 import {
   getEffectiveSiteContent,
   getEffectiveOfferings,
-  getAllTherapists,
-  getAllBlogPosts,
+  getEffectiveTherapists,
+  getEffectiveBlogPosts,
 } from "@/lib/server/cms";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const siteContent = await getEffectiveSiteContent();
-  const offerings = await getEffectiveOfferings(false); // strictly published only
-  const therapists = getAllTherapists(false); // strictly published only
-  const blogs = getAllBlogPosts(false); // strictly published only
+  const [siteContent, offerings, therapists, blogs] = await Promise.all([
+    getEffectiveSiteContent(),
+    getEffectiveOfferings(false),
+    getEffectiveTherapists(false),
+    getEffectiveBlogPosts(false),
+  ]);
 
   return (
     <main className="flex flex-col w-full bg-white">

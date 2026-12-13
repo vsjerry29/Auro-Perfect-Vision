@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getCurrentStaffSession } from "@/lib/server/auth";
 import {
-  getAllProgrammes,
-  saveProgramme,
-  duplicateProgramme,
-  deleteProgramme,
-  logAuditEvent,
+  getEffectiveProgrammes,
+  saveEffectiveProgramme,
+  duplicateEffectiveProgramme,
+  deleteEffectiveProgramme,
+  logEffectiveAuditEvent,
 } from "@/lib/server/cms";
 
 export async function GET() {
@@ -14,8 +15,15 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const programmes = getAllProgrammes(true);
-  return NextResponse.json({ programmes });
+  try {
+    const programmes = await getEffectiveProgrammes(true);
+    return NextResponse.json({ programmes });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to load programmes from database" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -29,11 +37,11 @@ export async function POST(request: Request) {
     const { action, id, ...progData } = body;
 
     if (action === "duplicate" && id) {
-      const duplicated = duplicateProgramme(id);
+      const duplicated = await duplicateEffectiveProgramme(id);
       if (!duplicated) {
         return NextResponse.json({ error: "Programme not found" }, { status: 404 });
       }
-      logAuditEvent({
+      await logEffectiveAuditEvent({
         staffId: session.userId,
         staffEmail: session.email,
         staffName: session.fullName,
@@ -48,8 +56,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });
     }
 
-    const saved = saveProgramme(progData);
-    logAuditEvent({
+    const saved = await saveEffectiveProgramme(progData);
+    await logEffectiveAuditEvent({
       staffId: session.userId,
       staffEmail: session.email,
       staffName: session.fullName,
@@ -58,10 +66,17 @@ export async function POST(request: Request) {
       entityId: saved.id,
       details: { title: saved.title, isPublished: saved.isPublished },
     });
+    try {
+      revalidatePath("/", "page");
+      revalidatePath("/therapies", "page");
+    } catch {}
 
     return NextResponse.json({ success: true, programme: saved });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to save programme" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Failed to save programme" },
+      { status: 500 }
+    );
   }
 }
 
@@ -77,10 +92,17 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Programme ID required" }, { status: 400 });
     }
 
-    const saved = saveProgramme(body);
+    const saved = await saveEffectiveProgramme(body);
+    try {
+      revalidatePath("/", "page");
+      revalidatePath("/therapies", "page");
+    } catch {}
     return NextResponse.json({ success: true, programme: saved });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to update programme" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Failed to update programme" },
+      { status: 500 }
+    );
   }
 }
 
@@ -90,21 +112,32 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ error: "Programme ID required" }, { status: 400 });
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Programme ID required" }, { status: 400 });
+    }
+
+    await deleteEffectiveProgramme(id);
+    await logEffectiveAuditEvent({
+      staffId: session.userId,
+      staffEmail: session.email,
+      staffName: session.fullName,
+      action: "PROGRAMME_DELETED",
+      entityType: "Programme",
+      entityId: id,
+    });
+    try {
+      revalidatePath("/", "page");
+      revalidatePath("/therapies", "page");
+    } catch {}
+
+    return NextResponse.json({ success: true });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to delete programme" },
+      { status: 500 }
+    );
   }
-
-  deleteProgramme(id);
-  logAuditEvent({
-    staffId: session.userId,
-    staffEmail: session.email,
-    staffName: session.fullName,
-    action: "PROGRAMME_DELETED",
-    entityType: "Programme",
-    entityId: id,
-  });
-
-  return NextResponse.json({ success: true });
 }

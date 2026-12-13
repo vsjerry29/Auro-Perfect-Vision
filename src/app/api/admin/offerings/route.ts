@@ -1,11 +1,21 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getCurrentStaffSession } from "@/lib/server/auth";
 import {
-  getAllOfferings,
-  saveOffering,
-  duplicateOffering,
-  deleteOffering,
+  getEffectiveOfferings,
+  saveEffectiveOffering,
+  duplicateEffectiveOffering,
+  deleteEffectiveOffering,
+  logEffectiveAuditEvent,
 } from "@/lib/server/cms";
+
+function revalidateServicePages(slug?: string) {
+  try {
+    revalidatePath("/", "page");
+    revalidatePath("/therapies", "page");
+    if (slug) revalidatePath(`/therapies/${slug}`, "page");
+  } catch {}
+}
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -13,8 +23,15 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const offerings = getAllOfferings(true);
-  return NextResponse.json({ offerings });
+  try {
+    const offerings = await getEffectiveOfferings(true);
+    return NextResponse.json({ offerings });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to load offerings from database" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -28,10 +45,11 @@ export async function POST(request: Request) {
     const { action, id, ...offeringData } = body;
 
     if (action === "duplicate" && id) {
-      const duplicated = duplicateOffering(id);
+      const duplicated = await duplicateEffectiveOffering(id);
       if (!duplicated) {
         return NextResponse.json({ error: "Offering not found" }, { status: 404 });
       }
+      revalidateServicePages(duplicated.slug);
       return NextResponse.json({ success: true, offering: duplicated });
     }
 
@@ -39,11 +57,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });
     }
 
-    const saved = saveOffering(offeringData);
+    const saved = await saveEffectiveOffering(offeringData);
+    await logEffectiveAuditEvent({
+      staffId: session.userId,
+      staffEmail: session.email,
+      staffName: session.fullName,
+      action: offeringData.id ? "OFFERING_UPDATED" : "OFFERING_CREATED",
+      entityType: "Offering",
+      entityId: saved.id,
+      details: { title: saved.title },
+    });
+    revalidateServicePages(saved.slug);
     return NextResponse.json({ success: true, offering: saved });
   } catch (err: any) {
     console.error("Save offering error:", err);
-    return NextResponse.json({ error: "Server error saving offering" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error saving offering" },
+      { status: 500 }
+    );
   }
 }
 
@@ -59,10 +90,23 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "ID and Title are required" }, { status: 400 });
     }
 
-    const updated = saveOffering(body);
+    const updated = await saveEffectiveOffering(body);
+    await logEffectiveAuditEvent({
+      staffId: session.userId,
+      staffEmail: session.email,
+      staffName: session.fullName,
+      action: "OFFERING_UPDATED",
+      entityType: "Offering",
+      entityId: updated.id,
+      details: { title: updated.title },
+    });
+    revalidateServicePages(updated.slug);
     return NextResponse.json({ success: true, offering: updated });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error updating offering" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error updating offering" },
+      { status: 500 }
+    );
   }
 }
 
@@ -79,9 +123,13 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "ID is required" }, { status: 400 });
     }
 
-    const success = deleteOffering(id);
+    const success = await deleteEffectiveOffering(id);
+    revalidateServicePages();
     return NextResponse.json({ success });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error deleting offering" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error deleting offering" },
+      { status: 500 }
+    );
   }
 }

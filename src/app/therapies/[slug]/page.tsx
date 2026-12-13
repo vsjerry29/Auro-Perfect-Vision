@@ -1,8 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getEffectiveOfferingBySlug, getAllTherapists } from "@/lib/server/cms";
-import { formatCurrency } from "@/lib/utils";
+import { getEffectiveOfferingBySlug, getEffectiveTherapists } from "@/lib/server/cms";
 import {
   Clock,
   User,
@@ -47,7 +46,7 @@ export default async function OfferingDetailPage({ params }: OfferingDetailPageP
     );
   }
 
-  const allTherapists = getAllTherapists(true);
+  const allTherapists = await getEffectiveTherapists(true);
   const assignedTherapists = allTherapists.filter((t) =>
     offering.assignedTherapistIds.includes(t.id)
   );
@@ -63,15 +62,16 @@ export default async function OfferingDetailPage({ params }: OfferingDetailPageP
     name: offering.title,
     description: offering.shortDescription,
     provider: {
-      "@type": "MedicalBusiness",
+      "@type": "MedicalClinic",
       name: "Auro Perfect Vision",
       url: "https://auroperfectvision.com",
-    },
-    offers: {
-      "@type": "Offer",
-      price: offering.price.inr,
-      priceCurrency: "INR",
-      availability: "https://schema.org/InStock",
+      address: {
+        "@type": "PostalAddress",
+        streetAddress: "Tresor Nursing Home, 9, St Louis St, White Town",
+        addressLocality: "Puducherry",
+        postalCode: "605001",
+        addressCountry: "IN",
+      },
     },
   };
 
@@ -89,7 +89,7 @@ export default async function OfferingDetailPage({ params }: OfferingDetailPageP
             className="inline-flex items-center gap-2 text-xs font-sora font-semibold text-brand-secondary hover:text-brand-purple transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to All Therapies</span>
+            <span>Back to Our Services</span>
           </Link>
         </div>
       </div>
@@ -256,15 +256,15 @@ export default async function OfferingDetailPage({ params }: OfferingDetailPageP
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-brand-gray/80 shadow-xl space-y-6">
               <div>
                 <span className="text-xs uppercase font-inter font-bold tracking-wider text-brand-secondary block">
-                  Session Fee
+                  Session Format
                 </span>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className="font-sora text-3xl sm:text-4xl font-extrabold text-brand-purple">
-                    {formatCurrency(offering.price.inr, "INR")}
+                  <span className="font-sora text-2xl sm:text-3xl font-extrabold text-brand-purple capitalize">
+                    {isFlagship ? "7 Days / 6 Nights" : `${offering.durationMinutes} Minutes`}
                   </span>
                 </div>
-                <span className="text-xs font-inter text-brand-secondary block mt-1">
-                  Transparent pricing in INR (₹) • No hidden facility fees
+                <span className="text-xs font-inter text-brand-secondary block mt-1 capitalize">
+                  {offering.format} session • {offering.delivery} care
                 </span>
               </div>
 

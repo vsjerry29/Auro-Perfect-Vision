@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getBlogPostBySlug, getAllBlogPosts } from "@/lib/server/cms";
+import { getEffectiveBlogPostBySlug, getEffectiveBlogPosts } from "@/lib/server/cms";
 import { Clock, ArrowLeft, ArrowRight, User, Calendar, ShieldCheck, Sparkles } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ interface BlogDetailPageProps {
 
 export default async function BlogDetailPage({ params }: BlogDetailPageProps) {
   const { slug } = await params;
-  const post = getBlogPostBySlug(slug);
+  const post = await getEffectiveBlogPostBySlug(slug);
 
   if (!post || !post.isPublished) {
     return (
@@ -31,7 +31,7 @@ export default async function BlogDetailPage({ params }: BlogDetailPageProps) {
     );
   }
 
-  const allBlogs = getAllBlogPosts(false);
+  const allBlogs = await getEffectiveBlogPosts(false);
   const related = allBlogs.filter((b) => b.id !== post.id).slice(0, 2);
 
   return (

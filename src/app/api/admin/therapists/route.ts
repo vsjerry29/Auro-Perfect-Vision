@@ -1,14 +1,23 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getCurrentStaffSession } from "@/lib/server/auth";
 import {
-  getAllTherapists,
-  saveTherapist,
-  archiveTherapist,
-  reactivateTherapist,
-  getTherapistUpcomingBookings,
-  reassignTherapistBookings,
-  logAuditEvent,
+  getEffectiveTherapists,
+  getEffectiveBookings,
+  saveEffectiveTherapist,
+  archiveEffectiveTherapist,
+  reactivateEffectiveTherapist,
+  logEffectiveAuditEvent,
 } from "@/lib/server/cms";
+import { isMySQLConfigured } from "@/lib/server/mysql";
+import * as db from "@/lib/server/mysql-db";
+
+function revalidateTeamPages() {
+  try {
+    revalidatePath("/", "page");
+    revalidatePath("/team", "page");
+  } catch {}
+}
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -16,16 +25,30 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const therapists = getAllTherapists(true);
-  const enriched = therapists.map((t) => {
-    const upcoming = getTherapistUpcomingBookings(t.id);
-    return {
-      ...t,
-      upcomingBookingsCount: upcoming.length,
-    };
-  });
+  try {
+    const [therapists, allBookings] = await Promise.all([
+      getEffectiveTherapists(true),
+      getEffectiveBookings(),
+    ]);
+    const today = new Date().toISOString().split("T")[0];
 
-  return NextResponse.json({ therapists: enriched });
+    const enriched = therapists.map((t) => {
+      const upcoming = allBookings.filter(
+        (b) => b.therapistId === t.id && b.status !== "cancelled" && b.date >= today
+      );
+      return {
+        ...t,
+        upcomingBookingsCount: upcoming.length,
+      };
+    });
+
+    return NextResponse.json({ therapists: enriched });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to load team profiles" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -40,9 +63,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Display name is required" }, { status: 400 });
     }
 
-    const saved = saveTherapist(body);
+    const saved = await saveEffectiveTherapist(body);
+    revalidateTeamPages();
 
-    logAuditEvent({
+    await logEffectiveAuditEvent({
       staffId: session.userId,
       staffEmail: session.email,
       staffName: session.fullName,
@@ -54,7 +78,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, therapist: saved });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error saving therapist" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error saving practitioner profile" },
+      { status: 500 }
+    );
   }
 }
 
@@ -72,7 +99,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Therapist ID is required." }, { status: 400 });
     }
 
-    const result = archiveTherapist(id, { force, reassignToTherapistId });
+    const result = await archiveEffectiveTherapist(id, { force, reassignToTherapistId });
 
     if (!result.success) {
       return NextResponse.json(
@@ -86,7 +113,8 @@ export async function DELETE(request: Request) {
       );
     }
 
-    logAuditEvent({
+    revalidateTeamPages();
+    await logEffectiveAuditEvent({
       staffId: session.userId,
       staffEmail: session.email,
       staffName: session.fullName,
@@ -121,12 +149,12 @@ export async function PATCH(request: Request) {
     }
 
     if (action === "reactivate") {
-      const result = reactivateTherapist(id);
+      const result = await reactivateEffectiveTherapist(id);
       if (!result.success) {
         return NextResponse.json({ error: result.message }, { status: 404 });
       }
-
-      logAuditEvent({
+      revalidateTeamPages();
+      await logEffectiveAuditEvent({
         staffId: session.userId,
         staffEmail: session.email,
         staffName: session.fullName,
@@ -134,12 +162,11 @@ export async function PATCH(request: Request) {
         entityType: "Therapist",
         entityId: id,
       });
-
       return NextResponse.json({ success: true, therapist: result.therapist });
     }
 
     if (action === "archive") {
-      const result = archiveTherapist(id, { force, reassignToTherapistId });
+      const result = await archiveEffectiveTherapist(id, { force, reassignToTherapistId });
       if (!result.success) {
         return NextResponse.json(
           {
@@ -150,6 +177,7 @@ export async function PATCH(request: Request) {
           { status: 409 }
         );
       }
+      revalidateTeamPages();
       return NextResponse.json({ success: true, therapist: result.therapist });
     }
 
@@ -157,8 +185,28 @@ export async function PATCH(request: Request) {
       if (!reassignToTherapistId) {
         return NextResponse.json({ error: "Target therapist ID required" }, { status: 400 });
       }
-      const reassignResult = reassignTherapistBookings(id, reassignToTherapistId);
-      return NextResponse.json({ success: true, ...reassignResult });
+      const therapists = await getEffectiveTherapists(true);
+      const targetTherapist = therapists.find((t) => t.id === reassignToTherapistId);
+      if (!targetTherapist) {
+        return NextResponse.json({ error: "Target therapist not found" }, { status: 404 });
+      }
+      const bookings = await getEffectiveBookings();
+      const today = new Date().toISOString().split("T")[0];
+      let count = 0;
+      for (const b of bookings) {
+        if (b.therapistId === id && b.status !== "cancelled" && b.date >= today) {
+          const updated = {
+            ...b,
+            therapistId: targetTherapist.id,
+            therapistName: targetTherapist.displayName,
+          };
+          if (isMySQLConfigured()) {
+            await db.dbSaveBooking(updated);
+          }
+          count++;
+        }
+      }
+      return NextResponse.json({ success: true, count });
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });

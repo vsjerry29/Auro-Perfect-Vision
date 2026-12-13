@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentStaffSession } from "@/lib/server/auth";
-import { getAllMediaAssets, saveMediaAsset, deleteMediaAsset, logAuditEvent } from "@/lib/server/cms";
+import {
+  getEffectiveMediaAssets,
+  saveEffectiveMediaAsset,
+  deleteEffectiveMediaAsset,
+  logEffectiveAuditEvent,
+} from "@/lib/server/cms";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -8,8 +13,15 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const assets = getAllMediaAssets();
-  return NextResponse.json({ assets });
+  try {
+    const assets = await getEffectiveMediaAssets();
+    return NextResponse.json({ assets });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to load media assets" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -26,7 +38,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Public URL is required" }, { status: 400 });
     }
 
-    const saved = saveMediaAsset({
+    const saved = await saveEffectiveMediaAsset({
       fileName: fileName || "image.webp",
       originalName: originalName || "image.webp",
       publicUrl,
@@ -37,7 +49,7 @@ export async function POST(request: Request) {
       uploadedByStaffName: session.fullName,
     });
 
-    logAuditEvent({
+    await logEffectiveAuditEvent({
       staffId: session.userId,
       staffEmail: session.email,
       staffName: session.fullName,
@@ -49,7 +61,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, asset: saved });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to record media asset" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Failed to record media asset" },
+      { status: 500 }
+    );
   }
 }
 
@@ -59,21 +74,28 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ error: "Media ID required" }, { status: 400 });
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Media ID required" }, { status: 400 });
+    }
+
+    await deleteEffectiveMediaAsset(id);
+    await logEffectiveAuditEvent({
+      staffId: session.userId,
+      staffEmail: session.email,
+      staffName: session.fullName,
+      action: "MEDIA_ASSET_DELETED",
+      entityType: "MediaAsset",
+      entityId: id,
+    });
+
+    return NextResponse.json({ success: true });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to delete media asset" },
+      { status: 500 }
+    );
   }
-
-  deleteMediaAsset(id);
-  logAuditEvent({
-    staffId: session.userId,
-    staffEmail: session.email,
-    staffName: session.fullName,
-    action: "MEDIA_ASSET_DELETED",
-    entityType: "MediaAsset",
-    entityId: id,
-  });
-
-  return NextResponse.json({ success: true });
 }

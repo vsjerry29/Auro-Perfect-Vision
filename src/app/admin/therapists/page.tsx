@@ -181,7 +181,8 @@ export default function AdminTherapistsPage() {
         showToast(`Practitioner ${t.displayName} reactivated and restored to active staff.`);
         fetchData();
       } else {
-        alert("Failed to reactivate practitioner.");
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "Failed to reactivate practitioner.");
       }
     } catch {
       alert("Network error reactivating practitioner.");
@@ -249,7 +250,8 @@ export default function AdminTherapistsPage() {
         setModalOpen(false);
         fetchData();
       } else {
-        alert("Failed to save practitioner profile.");
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "Failed to save practitioner profile.");
       }
     } catch {
       alert("Network error saving practitioner.");

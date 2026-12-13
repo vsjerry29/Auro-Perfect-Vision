@@ -160,13 +160,50 @@ export interface PaymentTransaction {
   updatedAt: string;
 }
 
+export interface InvoiceLineItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unitPriceINR: number;
+  totalINR: number;
+}
+
+export interface BillingSettings {
+  id: string;
+  taxEnabled: boolean;
+  taxLabel: string;
+  taxRatePercent: number;
+  taxRegistrationId: string;
+  updatedAt: string;
+}
+
 export interface InvoiceRecord {
   id: string;
-  bookingId: string;
+  bookingId?: string;
   invoiceNumber: string;
+  clientContactId?: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  invoiceDate?: string;
+  items?: InvoiceLineItem[];
+  subtotalAmount?: number;
+  discountAmount?: number;
+  taxLabel?: string;
+  taxRatePercent?: number;
+  taxAmount?: number;
   totalAmount: number;
   currency: 'INR' | 'USD';
-  status: 'paid' | 'pending' | 'cancelled';
+  status: 'draft' | 'issued' | 'paid' | 'pending' | 'cancelled';
+  paymentStatus?: 'unpaid' | 'paid' | 'refunded';
+  paymentMethod?: string;
+  paidAt?: string;
+  paidByStaff?: string;
+  notes?: string;
+  createdByStaffId?: string;
+  createdByStaffName?: string;
+  finalizedAt?: string;
+  finalizedByStaffName?: string;
   pdfStoragePath?: string;
   issuedAt: string;
   createdAt: string;

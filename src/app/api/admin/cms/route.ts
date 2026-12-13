@@ -2,16 +2,27 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getCurrentStaffSession } from "@/lib/server/auth";
 import {
-  getSiteContent,
   getEffectiveSiteContent,
-  saveSiteContent,
-  getCmsRevisions,
-  createCmsRevision,
-  rollbackCmsRevision,
-  logAuditEvent,
+  saveEffectiveSiteContent,
+  getEffectiveCmsRevisions,
+  createEffectiveCmsRevision,
+  rollbackEffectiveCmsRevision,
+  logEffectiveAuditEvent,
 } from "@/lib/server/cms";
-import { isMySQLConfigured } from "@/lib/server/mysql";
-import * as db from "@/lib/server/mysql-db";
+
+function revalidateAllPublicPages() {
+  try {
+    revalidatePath("/", "page");
+    revalidatePath("/about", "page");
+    revalidatePath("/contact", "page");
+    revalidatePath("/therapies", "page");
+    revalidatePath("/book", "page");
+    revalidatePath("/team", "page");
+    revalidatePath("/blogs", "page");
+  } catch {
+    // Non-Next request context (e.g. unit tests)
+  }
+}
 
 export async function GET(request: Request) {
   const session = await getCurrentStaffSession();
@@ -19,13 +30,22 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const includeRevisions = searchParams.get("revisions") === "true";
+  try {
+    const { searchParams } = new URL(request.url);
+    const includeRevisions = searchParams.get("revisions") === "true";
 
-  const content = await getEffectiveSiteContent();
-  const revisions = includeRevisions ? getCmsRevisions("global_settings") : [];
+    const content = await getEffectiveSiteContent(true);
+    const revisions = includeRevisions
+      ? await getEffectiveCmsRevisions("global_settings")
+      : [];
 
-  return NextResponse.json({ content, revisions });
+    return NextResponse.json({ content, revisions });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err.message || "Failed to load CMS content from database" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function PUT(request: Request) {
@@ -38,11 +58,11 @@ export async function PUT(request: Request) {
     const body = await request.json();
 
     if (body.action === "rollback" && body.revisionId) {
-      const rolledBack = rollbackCmsRevision(body.revisionId);
+      const rolledBack = await rollbackEffectiveCmsRevision(body.revisionId);
       if (!rolledBack) {
         return NextResponse.json({ error: "Revision not found" }, { status: 404 });
       }
-      logAuditEvent({
+      await logEffectiveAuditEvent({
         staffId: session.userId,
         staffEmail: session.email,
         staffName: session.fullName,
@@ -50,43 +70,26 @@ export async function PUT(request: Request) {
         entityType: "SiteContent",
         entityId: body.revisionId,
       });
-      try {
-        revalidatePath("/", "page");
-        revalidatePath("/book", "page");
-        revalidatePath("/contact", "page");
-      } catch {}
-      return NextResponse.json({ success: true, content: await getEffectiveSiteContent() });
+      revalidateAllPublicPages();
+      return NextResponse.json({
+        success: true,
+        content: await getEffectiveSiteContent(true),
+      });
     }
 
-    // Save current content as revision before updating
-    const previous = await getEffectiveSiteContent();
-    createCmsRevision(
+    const previous = await getEffectiveSiteContent(true);
+    const saved = await saveEffectiveSiteContent(body, body.expectedUpdatedAt);
+
+    await createEffectiveCmsRevision(
       "global_settings",
       `Revision by ${session.fullName}`,
       previous,
       { id: session.userId, fullName: session.fullName }
     );
 
-    const updated = saveSiteContent(body);
-    if (isMySQLConfigured()) {
-      try {
-        await db.dbSaveSiteContent(updated);
-      } catch (dbErr: any) {
-        console.warn("[Admin CMS MySQL Persist Warning]:", dbErr.message);
-      }
-    }
+    revalidateAllPublicPages();
 
-    try {
-      revalidatePath("/", "page");
-      revalidatePath("/about", "page");
-      revalidatePath("/contact", "page");
-      revalidatePath("/therapies", "page");
-      revalidatePath("/book", "page");
-    } catch {
-      // In testing contexts without request context, continue cleanly
-    }
-
-    logAuditEvent({
+    await logEffectiveAuditEvent({
       staffId: session.userId,
       staffEmail: session.email,
       staffName: session.fullName,
@@ -95,8 +98,13 @@ export async function PUT(request: Request) {
       entityId: "global_settings",
     });
 
-    return NextResponse.json({ success: true, content: updated });
+    return NextResponse.json({ success: true, content: saved });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error saving site content" }, { status: 500 });
+    const isConflict =
+      typeof err?.message === "string" && err.message.includes("CMS_CONFLICT");
+    return NextResponse.json(
+      { error: err.message || "Server error saving site content" },
+      { status: isConflict ? 409 : 500 }
+    );
   }
 }

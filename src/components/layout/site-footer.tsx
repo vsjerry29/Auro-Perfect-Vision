@@ -76,7 +76,7 @@ export function SiteFooter() {
           {/* Column 2: Holistic Therapies */}
           <div className="space-y-3">
             <h4 className="font-sora text-xs font-bold tracking-wider uppercase text-brand-orange">
-              Therapies & Retreats
+              Our Services
             </h4>
             <ul className="space-y-2 text-xs text-white/70">
               <li>

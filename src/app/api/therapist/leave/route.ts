@@ -1,20 +1,30 @@
 import { NextResponse } from "next/server";
 import { getCurrentStaffSession } from "@/lib/server/auth";
-import { getLeaveExceptions, addLeaveException, removeLeaveException } from "@/lib/server/cms";
+import {
+  getEffectiveLeaveExceptions,
+  addEffectiveLeaveException,
+  removeEffectiveLeaveException,
+} from "@/lib/server/cms";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
-  if (!session || (session.role !== "therapist" && session.role !== "admin")) {
+  if (
+    !session ||
+    (session.role !== "therapist" && session.role !== "admin" && session.role !== "super_admin")
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const leaves = getLeaveExceptions();
+  const leaves = await getEffectiveLeaveExceptions();
   return NextResponse.json({ leaves });
 }
 
 export async function POST(request: Request) {
   const session = await getCurrentStaffSession();
-  if (!session || (session.role !== "therapist" && session.role !== "admin")) {
+  if (
+    !session ||
+    (session.role !== "therapist" && session.role !== "admin" && session.role !== "super_admin")
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -26,16 +36,22 @@ export async function POST(request: Request) {
     }
 
     const therapistId = session.therapistId || "therapist-1";
-    const leave = addLeaveException(date, reason, therapistId);
+    const leave = await addEffectiveLeaveException(date, reason, therapistId);
     return NextResponse.json({ success: true, leave });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error adding leave" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error adding leave" },
+      { status: 500 }
+    );
   }
 }
 
 export async function DELETE(request: Request) {
   const session = await getCurrentStaffSession();
-  if (!session || (session.role !== "therapist" && session.role !== "admin")) {
+  if (
+    !session ||
+    (session.role !== "therapist" && session.role !== "admin" && session.role !== "super_admin")
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -46,9 +62,12 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "ID is required" }, { status: 400 });
     }
 
-    removeLeaveException(id);
+    await removeEffectiveLeaveException(id);
     return NextResponse.json({ success: true });
   } catch (err: any) {
-    return NextResponse.json({ error: "Server error removing leave" }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Server error removing leave" },
+      { status: 500 }
+    );
   }
 }

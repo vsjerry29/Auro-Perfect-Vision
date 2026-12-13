@@ -353,7 +353,7 @@ export async function getPatientChart(patientId: string): Promise<{
       const treatmentPlans = await db.dbGetTreatmentPlansByPatientId(patientId);
       const auditLogs = await db.dbGetClinicalAuditEvents(patientId);
 
-      const documents = Array.from(emrStore.documents.values()).filter((d) => d.patientId === patientId);
+      const documents = await db.dbGetDocumentsByPatientId(patientId);
       const consents = Array.from(emrStore.consents.values()).filter((c) => c.patientId === patientId);
 
       if (patient) {
@@ -393,7 +393,9 @@ export async function getPatientChart(patientId: string): Promise<{
     .filter((p) => p.patientId === patientId)
     .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
 
-  const documents = Array.from(emrStore.documents.values()).filter((d) => d.patientId === patientId);
+  const documents = Array.from(emrStore.documents.values())
+    .filter((d) => d.patientId === patientId && !d.deletedAt)
+    .sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
   const consents = Array.from(emrStore.consents.values()).filter((c) => c.patientId === patientId);
   const auditLogs = emrStore.auditLogs.filter((l) => l.patientId === patientId);
 
@@ -819,4 +821,86 @@ export function logClinicalAuditEvent(event: {
   }
 
   return auditEvent;
+}
+
+// ==================== CLINICAL DOCUMENTS API ====================
+
+export async function getDocumentsByPatientId(patientId: string): Promise<ClinicalDocument[]> {
+  initializeBaselineEmrSeed();
+  if (isMySQLConfigured()) {
+    return await db.dbGetDocumentsByPatientId(patientId);
+  }
+  return Array.from(emrStore.documents.values())
+    .filter((d) => d.patientId === patientId && !d.deletedAt)
+    .sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+}
+
+export async function getClinicalDocumentById(id: string): Promise<ClinicalDocument | null> {
+  initializeBaselineEmrSeed();
+  if (isMySQLConfigured()) {
+    return await db.dbGetClinicalDocumentById(id);
+  }
+  const doc = emrStore.documents.get(id);
+  return doc && !doc.deletedAt ? doc : null;
+}
+
+export async function saveClinicalDocument(doc: ClinicalDocument): Promise<ClinicalDocument> {
+  initializeBaselineEmrSeed();
+  if (isMySQLConfigured()) {
+    await db.dbSaveClinicalDocument(doc);
+  } else {
+    emrStore.documents.set(doc.id, doc);
+  }
+
+  logClinicalAuditEvent({
+    patientId: doc.patientId,
+    staffId: doc.uploadedBy,
+    staffName: doc.uploadedByName,
+    action: "UPLOADED_CLINICAL_DOCUMENT",
+    details: {
+      documentId: doc.id,
+      title: doc.title,
+      documentType: doc.documentType,
+      encounterId: doc.encounterId || null,
+      assessmentId: doc.assessmentId || null,
+      mimeType: doc.mimeType || null,
+      fileSize: doc.fileSize || 0,
+    },
+  });
+
+  return doc;
+}
+
+export async function softDeleteClinicalDocument(
+  id: string,
+  staff: { userId: string; fullName: string }
+): Promise<boolean> {
+  initializeBaselineEmrSeed();
+  const existing = await getClinicalDocumentById(id);
+  if (!existing) return false;
+
+  if (isMySQLConfigured()) {
+    const ok = await db.dbSoftDeleteClinicalDocument(id, staff.fullName);
+    if (!ok) return false;
+  } else {
+    emrStore.documents.set(id, {
+      ...existing,
+      deletedAt: new Date().toISOString(),
+      deletedBy: staff.fullName,
+    });
+  }
+
+  logClinicalAuditEvent({
+    patientId: existing.patientId,
+    staffId: staff.userId,
+    staffName: staff.fullName,
+    action: "DELETED_CLINICAL_DOCUMENT",
+    details: {
+      documentId: existing.id,
+      title: existing.title,
+      documentType: existing.documentType,
+    },
+  });
+
+  return true;
 }

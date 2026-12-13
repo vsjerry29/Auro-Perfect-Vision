@@ -98,7 +98,7 @@ export function ConfirmationView({ booking }: ConfirmationViewProps) {
                 : "bg-amber-100 text-amber-800 border border-amber-200"
             }`}
           >
-            Payment Status: {isPaid ? "Paid & Verified" : `${formatCurrency(booking.totalAmount, booking.currency)} Pending`}
+            Payment Status: {isPaid ? "Paid & Verified" : "Pending"}
           </span>
         </div>
 
@@ -163,9 +163,9 @@ export function ConfirmationView({ booking }: ConfirmationViewProps) {
           </div>
 
           <div>
-            <span className="text-brand-secondary block mb-1">Total Fee</span>
-            <span className="font-sora text-2xl font-extrabold text-brand-purple block">
-              {formatCurrency(booking.totalAmount, booking.currency)}
+            <span className="text-brand-secondary block mb-1">Participants</span>
+            <span className="font-sora text-lg font-bold text-brand-purple block">
+              {booking.seatsBooked || 1} {(booking.seatsBooked || 1) === 1 ? "Person" : "People"}
             </span>
           </div>
         </div>
