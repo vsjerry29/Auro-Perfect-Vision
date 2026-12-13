@@ -5,6 +5,7 @@ import * as db from "@/lib/server/mysql-db";
 import { getAllBookings } from "@/lib/server/cms";
 import {
   getEffectiveInvoices,
+  getEffectiveInvoiceByIdOrNumber,
   getEffectiveBillingSettings,
   saveEffectiveBillingSettings,
   createEffectiveManualInvoice,
@@ -12,6 +13,7 @@ import {
   finalizeEffectiveInvoice,
   recordEffectiveInvoicePayment,
 } from "@/lib/server/invoices";
+import { sendEmail, getEmailReplyTo } from "@/lib/server/email";
 
 export async function GET() {
   const session = await getCurrentStaffSession();
@@ -72,6 +74,7 @@ export async function POST(request: Request) {
         customerName: body.customerName,
         customerEmail: body.customerEmail,
         customerPhone: body.customerPhone,
+        customerAddress: body.customerAddress,
         invoiceDate: body.invoiceDate,
         items: body.items,
         discountAmount: body.discountAmount,
@@ -128,6 +131,7 @@ export async function PUT(request: Request) {
           customerName: body.customerName,
           customerEmail: body.customerEmail,
           customerPhone: body.customerPhone,
+          customerAddress: body.customerAddress,
           invoiceDate: body.invoiceDate,
           items: body.items,
           discountAmount: body.discountAmount,
@@ -155,6 +159,53 @@ export async function PUT(request: Request) {
         { userId: session.userId, email: session.email, fullName: session.fullName }
       );
       return NextResponse.json({ success: true, invoice });
+    }
+
+    if (action === "share_email") {
+      const invoice = await getEffectiveInvoiceByIdOrNumber(id);
+      if (!invoice) {
+        return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+      }
+      const recipient =
+        (typeof body.recipientEmail === "string" && body.recipientEmail.trim()) ||
+        invoice.customerEmail ||
+        "";
+      if (!recipient || !recipient.includes("@")) {
+        return NextResponse.json({ error: "A valid customer email address is required." }, { status: 400 });
+      }
+
+      const isPaid = invoice.paymentStatus === "paid" || invoice.status === "paid";
+      const totalFormatted = `₹${Math.round(invoice.totalAmount || 0).toLocaleString("en-IN")}`;
+      const esc = (v: string) =>
+        v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+      const html = `
+        <div style="font-family: Arial, sans-serif; color: #2C2621; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #EBE5DC; border-radius: 12px;">
+          <h2 style="color: #3B1E4A; margin-top: 0;">Auro Perfect Vision (APV) — Invoice ${esc(invoice.invoiceNumber)}</h2>
+          <p>Dear ${esc(invoice.customerName || "Valued Client")},</p>
+          <p>Please find your invoice summary from Auro Perfect Vision, Pondicherry:</p>
+          <ul>
+            <li><strong>Invoice Number:</strong> ${esc(invoice.invoiceNumber)}</li>
+            <li><strong>Date:</strong> ${esc(invoice.invoiceDate || invoice.issuedAt.slice(0, 10))}</li>
+            <li><strong>Total Amount (INR):</strong> ${esc(totalFormatted)}</li>
+            <li><strong>Payment Status:</strong> ${isPaid ? "Paid & Verified" : "Pending"}</li>
+          </ul>
+          <p style="font-size: 12px; color: #7B7268;">For assistance, call +91 94897 63451 or reply to auroperfectvision@gmail.com.</p>
+        </div>
+      `;
+      const text = `Auro Perfect Vision (APV)\nInvoice: ${invoice.invoiceNumber}\nDate: ${invoice.invoiceDate || invoice.issuedAt.slice(0, 10)}\nTotal: ${totalFormatted}\nPayment Status: ${isPaid ? "Paid" : "Pending"}\nContact: +91 94897 63451 | auroperfectvision@gmail.com`;
+
+      const emailResult = await sendEmail({
+        to: recipient,
+        subject: `Invoice ${invoice.invoiceNumber} — Auro Perfect Vision`,
+        html,
+        text,
+        replyTo: getEmailReplyTo(),
+        templateKey: "admin_manual_invoice_share",
+        bookingId: invoice.bookingId || invoice.id,
+      });
+
+      return NextResponse.json({ success: emailResult.success, emailResult });
     }
 
     return NextResponse.json({ error: "Unsupported invoice action." }, { status: 400 });

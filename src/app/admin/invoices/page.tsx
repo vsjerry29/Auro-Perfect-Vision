@@ -14,6 +14,8 @@ import {
   Edit2,
   AlertCircle,
   Lock,
+  Mail,
+  MessageSquare,
 } from "lucide-react";
 
 interface CrmClientOption {
@@ -54,7 +56,11 @@ export default function AdminInvoicesPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [customInvoiceNumber, setCustomInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [shareWhatsAppInvoice, setShareWhatsAppInvoice] = useState<InvoiceRecord | null>(null);
+  const [sharingEmailId, setSharingEmailId] = useState<string | null>(null);
   const [items, setItems] = useState<InvoiceLineItem[]>([EMPTY_ITEM()]);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [applyConfiguredTax, setApplyConfiguredTax] = useState(false);
@@ -111,6 +117,8 @@ export default function AdminInvoicesPage() {
     setCustomerName("");
     setCustomerEmail("");
     setCustomerPhone("");
+    setCustomerAddress("");
+    setCustomInvoiceNumber("");
     setInvoiceDate(new Date().toISOString().slice(0, 10));
     setItems([EMPTY_ITEM()]);
     setDiscountAmount(0);
@@ -126,6 +134,8 @@ export default function AdminInvoicesPage() {
     setCustomerName(inv.customerName || "");
     setCustomerEmail(inv.customerEmail || "");
     setCustomerPhone(inv.customerPhone || "");
+    setCustomerAddress(inv.customerAddress || "");
+    setCustomInvoiceNumber(inv.invoiceNumber || "");
     setInvoiceDate(inv.invoiceDate || new Date().toISOString().slice(0, 10));
     setItems(inv.items && inv.items.length > 0 ? inv.items : [EMPTY_ITEM()]);
     setDiscountAmount(inv.discountAmount || 0);
@@ -190,10 +200,12 @@ export default function AdminInvoicesPage() {
     try {
       const payload = {
         ...(editingDraftId ? { id: editingDraftId, action: "update_draft" } : {}),
+        ...(customInvoiceNumber.trim() && !editingDraftId ? { invoiceNumber: customInvoiceNumber.trim() } : {}),
         clientContactId: customerMode === "crm" && selectedClientId ? selectedClientId : undefined,
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
+        customerAddress: customerAddress.trim(),
         invoiceDate,
         items,
         discountAmount,
@@ -224,6 +236,33 @@ export default function AdminInvoicesPage() {
       alert("Network error saving invoice.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleShareEmail = async (inv: InvoiceRecord) => {
+    const targetEmail = inv.customerEmail || prompt("Enter customer email address to share this invoice:");
+    if (!targetEmail || !targetEmail.includes("@")) return;
+    setSharingEmailId(inv.id);
+    try {
+      const res = await fetch("/api/admin/invoices", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "share_email",
+          id: inv.id,
+          recipientEmail: targetEmail.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        alert(data.error || data.emailResult?.error || "Failed to send invoice email.");
+        return;
+      }
+      showToast(`Invoice ${inv.invoiceNumber} emailed to ${targetEmail}.`);
+    } catch {
+      alert("Network error sharing invoice via email.");
+    } finally {
+      setSharingEmailId(null);
     }
   };
 
@@ -477,8 +516,25 @@ export default function AdminInvoicesPage() {
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-gray bg-white text-[11px] font-semibold text-brand-purple hover:bg-brand-lavender/30"
                           >
                             <ExternalLink className="w-3 h-3" />
-                            <span>View / PDF</span>
+                            <span>Preview / A4 PDF</span>
                           </a>
+                          <button
+                            type="button"
+                            disabled={sharingEmailId === inv.id}
+                            onClick={() => handleShareEmail(inv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-gray bg-white text-[11px] font-semibold text-ink hover:bg-surface-warm disabled:opacity-50"
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span>{sharingEmailId === inv.id ? "Sending..." : "Email"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShareWhatsAppInvoice(inv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>WhatsApp</span>
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -600,6 +656,30 @@ export default function AdminInvoicesPage() {
                     type="tel"
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-brand-gray"
+                  />
+                </div>
+                {!editingDraftId && (
+                  <div>
+                    <label className="block font-semibold text-ink mb-1">
+                      Invoice Number (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customInvoiceNumber}
+                      onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                      placeholder="Auto-generated if left blank"
+                      className="w-full px-3 py-2 rounded-xl border border-brand-gray font-mono"
+                    />
+                  </div>
+                )}
+                <div className={editingDraftId ? "sm:col-span-2" : ""}>
+                  <label className="block font-semibold text-ink mb-1">Address (Optional)</label>
+                  <input
+                    type="text"
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="Street, city, PIN"
                     className="w-full px-3 py-2 rounded-xl border border-brand-gray"
                   />
                 </div>
@@ -799,6 +879,50 @@ export default function AdminInvoicesPage() {
                 className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
               >
                 {recordingPayment ? "Recording..." : "Confirm Payment Received"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp Manual Download & Share Modal */}
+      {shareWhatsAppInvoice && (
+        <div className="fixed inset-0 bg-ink/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-brand-gray space-y-4 text-xs">
+            <h3 className="text-base font-bold text-ink">
+              Share Invoice via WhatsApp — {shareWhatsAppInvoice.invoiceNumber}
+            </h3>
+            <p className="text-ink-muted leading-relaxed">
+              1. Open and save the A4 PDF to attach it directly.<br />
+              2. Launch WhatsApp with the pre-filled invoice summary below.
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <a
+                href={`/api/invoices/${encodeURIComponent(shareWhatsAppInvoice.invoiceNumber)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full text-center px-4 py-2.5 rounded-xl border border-brand-purple text-brand-purple font-bold hover:bg-brand-lavender/30"
+              >
+                Step 1: Open / Save A4 PDF
+              </a>
+              <a
+                href={`https://wa.me/${(shareWhatsAppInvoice.customerPhone || "").replace(/[^\d]/g, "")}?text=${encodeURIComponent(
+                  `Auro Perfect Vision (APV)\nInvoice: ${shareWhatsAppInvoice.invoiceNumber}\nPatient: ${shareWhatsAppInvoice.customerName || "Client"}\nDate: ${shareWhatsAppInvoice.invoiceDate || shareWhatsAppInvoice.issuedAt.slice(0, 10)}\nTotal Amount (INR): ₹${Math.round(shareWhatsAppInvoice.totalAmount || 0).toLocaleString("en-IN")}\nStatus: ${shareWhatsAppInvoice.paymentStatus === "paid" || shareWhatsAppInvoice.status === "paid" ? "Paid" : "Payment Pending"}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full text-center px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700"
+              >
+                Step 2: Open WhatsApp Share
+              </a>
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setShareWhatsAppInvoice(null)}
+                className="px-4 py-2 rounded-xl border border-brand-gray font-semibold"
+              >
+                Close
               </button>
             </div>
           </div>

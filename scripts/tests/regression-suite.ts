@@ -1082,7 +1082,7 @@ async function runRegressionSuite() {
     assert(eyeYoga && eyeYoga.price?.inr > 0, "Eye Yoga offering must exist with INR price");
 
     const uniqueDate = "2026-12-16"; // Wednesday
-    const uniqueSlot = "9:00 AM - 10:00 AM";
+    const uniqueSlot = "10:30 AM - 11:30 AM";
     const draftId = `bk-test-common-${Date.now()}`;
     const draftRef = `APV-TC-${Date.now().toString().slice(-6)}`;
 
@@ -1511,6 +1511,121 @@ async function runRegressionSuite() {
       chartAfter.auditLogs.some((l: any) => l.action === "DELETED_CLINICAL_DOCUMENT"),
       "Delete audit event must be logged"
     );
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log("\nSECTION 11: THERAPIST SCHEDULES, WHATSAPP CLINIC ALERTS & TEAM AVATARS");
+  // ───────────────────────────────────────────────────────────────────────────
+
+  const {
+    validateWeeklySchedule,
+    generateCandidateSlotsForDay,
+  } = require("../../src/lib/utils/schedule-slots");
+  const {
+    saveEffectiveWeeklySchedule,
+    getEffectiveWeeklySchedule,
+  } = require("../../src/lib/server/cms");
+  const {
+    sendClinicWhatsAppNotification,
+    formatClinicWhatsAppMessage,
+    getWhatsAppStatusAndLogs,
+  } = require("../../src/lib/server/whatsapp");
+
+  await test("Therapist schedule validation rejects overlapping periods and generates IST slots with breaks", async () => {
+    let overlapRejected = false;
+    try {
+      validateWeeklySchedule([
+        {
+          dayOfWeek: 1,
+          dayName: "Monday",
+          active: true,
+          slots: [
+            { startTime: "10:00", endTime: "14:00" },
+            { startTime: "13:00", endTime: "17:00" },
+          ],
+          slotDurationMinutes: 60,
+          bufferMinutes: 0,
+        },
+      ]);
+    } catch (err: any) {
+      overlapRejected = Boolean(err?.message?.includes("Overlapping"));
+    }
+    assert.strictEqual(overlapRejected, true, "Overlapping working periods must be rejected");
+
+    const valid = validateWeeklySchedule([
+      {
+        dayOfWeek: 1,
+        dayName: "Monday",
+        active: true,
+        slots: [
+          { startTime: "10:30", endTime: "12:30" },
+          { startTime: "15:00", endTime: "17:00" },
+        ],
+        slotDurationMinutes: 60,
+        bufferMinutes: 0,
+      },
+    ]);
+    await saveEffectiveWeeklySchedule(valid, "therapist-custom-test");
+    const loaded = await getEffectiveWeeklySchedule("therapist-custom-test");
+    assert.strictEqual(loaded.length, 1);
+    const slots = generateCandidateSlotsForDay(loaded[0]);
+    assert.deepStrictEqual(slots, [
+      "10:30 AM - 11:30 AM",
+      "11:30 AM - 12:30 PM",
+      "3:00 PM - 4:00 PM",
+      "4:00 PM - 5:00 PM",
+    ]);
+  });
+
+  await test("WhatsApp clinic notification formats safe summary, logs mock/cloud dispatch, and deduplicates retries", async () => {
+    const ref = `APV-WA-${Date.now()}`;
+    const msg = formatClinicWhatsAppMessage({
+      idempotencyKey: `wa:test:${ref}`,
+      bookingReference: ref,
+      customerName: "Karthik Raja",
+      customerPhone: "+91 9876501234",
+      appointmentType: "Service",
+      serviceName: "Eye Yoga",
+      therapistName: "Dr. Prashant",
+      requestedDate: "2026-12-20",
+      requestedTime: "10:30 AM - 11:30 AM",
+      statusLabel: "Pending Approval",
+    });
+    assert(msg.includes("NEW APPOINTMENT — AURO PERFECT VISION"));
+    assert(msg.includes(ref));
+    assert(!msg.includes("medicalHistory"), "Clinical data must never be included in WhatsApp alerts");
+
+    const first = await sendClinicWhatsAppNotification({
+      idempotencyKey: `wa:test:${ref}`,
+      bookingReference: ref,
+      customerName: "Karthik Raja",
+      customerPhone: "+91 9876501234",
+      appointmentType: "Service",
+      serviceName: "Eye Yoga",
+      therapistName: "Dr. Prashant",
+      requestedDate: "2026-12-20",
+      requestedTime: "10:30 AM - 11:30 AM",
+      statusLabel: "Pending Approval",
+    });
+    assert.strictEqual(first.success, true);
+    assert.strictEqual(first.status, "mock_logged");
+
+    const second = await sendClinicWhatsAppNotification({
+      idempotencyKey: `wa:test:${ref}`,
+      bookingReference: ref,
+      customerName: "Karthik Raja",
+      customerPhone: "+91 9876501234",
+      appointmentType: "Service",
+      serviceName: "Eye Yoga",
+      therapistName: "Dr. Prashant",
+      requestedDate: "2026-12-20",
+      requestedTime: "10:30 AM - 11:30 AM",
+      statusLabel: "Pending Approval",
+    });
+    assert.strictEqual(second.status, "deduplicated", "Repeated submissions must deduplicate WhatsApp notifications");
+
+    const status = await getWhatsAppStatusAndLogs();
+    assert(status.logs.some((l: any) => l.bookingReference === ref), "WhatsApp log must be visible to admins");
   });
 
   console.log("\n========================================================");

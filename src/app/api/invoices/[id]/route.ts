@@ -141,8 +141,9 @@ export async function GET(
   <title>Invoice ${escapeHtml(invoice.invoiceNumber)} — Auro Perfect Vision</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif; color: #2C2621; margin: 0; padding: 40px 20px; background: #FDFCFA; line-height: 1.5; }
-    .invoice-card { max-width: 740px; margin: 0 auto; background: #FFFFFF; border: 1px solid #EBE5DC; border-radius: 16px; padding: 40px; box-shadow: 0 4px 20px rgba(0,0,0,0.04); }
+    @page { size: A4; margin: 14mm; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif; color: #2C2621; margin: 0; padding: 32px 20px; background: #FDFCFA; line-height: 1.5; }
+    .invoice-card { max-width: 780px; margin: 0 auto; background: #FFFFFF; border: 1px solid #EBE5DC; border-radius: 16px; padding: 36px; box-shadow: 0 4px 20px rgba(0,0,0,0.04); }
     .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #FAF8F5; padding-bottom: 24px; margin-bottom: 24px; gap: 16px; }
     .logo-title h1 { font-family: Georgia, serif; font-size: 22px; color: #3B1E4A; margin: 0 0 4px 0; }
     .logo-title p { margin: 0; font-size: 12px; color: #7B7268; }
@@ -194,6 +195,7 @@ export async function GET(
         <p><strong>${escapeHtml(customerName)}</strong></p>
         ${customerEmail ? `<p>${escapeHtml(customerEmail)}</p>` : ""}
         ${customerPhone ? `<p>${escapeHtml(customerPhone)}</p>` : ""}
+        ${invoice.customerAddress ? `<p>${escapeHtml(invoice.customerAddress)}</p>` : ""}
       </div>
       <div class="meta-box">
         <h3>Invoice Details</h3>

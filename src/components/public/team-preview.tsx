@@ -2,19 +2,12 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, UserCheck } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Therapist } from "@/lib/types";
+import { TeamAvatar } from "@/components/public/team-avatar";
 
 interface TeamPreviewProps {
   initialTherapists?: Therapist[];
-}
-
-function getInitials(name: string): string {
-  const clean = name.replace(/^Dr\.?\s+/i, "").trim();
-  const parts = clean.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "DR";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 export function TeamPreview({ initialTherapists }: TeamPreviewProps) {
@@ -50,23 +43,12 @@ export function TeamPreview({ initialTherapists }: TeamPreviewProps) {
               key={therapist.id}
               className="bg-white rounded-3xl overflow-hidden border border-brand-gray hover:border-brand-purple/40 shadow-subtle hover:shadow-card transition-all p-7 sm:p-8 flex items-center gap-6 group"
             >
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden shrink-0 border-2 border-brand-lavender shadow-sm bg-brand-lavender/50 flex items-center justify-center">
-                {therapist.photoUrl ? (
-                  <img
-                    src={therapist.photoUrl}
-                    alt={therapist.displayName}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-brand-purple">
-                    <UserCheck className="w-6 h-6 text-brand-orange mb-0.5" />
-                    <span className="font-sora text-sm font-bold tracking-wider">
-                      {getInitials(therapist.displayName)}
-                    </span>
-                  </div>
-                )}
-              </div>
+              <TeamAvatar
+                src={therapist.photoUrl}
+                name={therapist.displayName}
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border-brand-lavender"
+                imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
 
               <div className="space-y-1.5 flex-1 text-left">
                 <h3 className="font-sora text-xl font-bold text-brand-charcoal group-hover:text-brand-purple transition-colors">

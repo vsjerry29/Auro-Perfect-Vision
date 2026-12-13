@@ -23,6 +23,7 @@ import {
   INITIAL_BLOGS,
 } from "../demo-data";
 import { generateBookingReference, generateInvoiceNumber } from "../utils";
+import { generateCandidateSlotsForDay } from "../utils/schedule-slots";
 
 interface DemoStoreContextType {
   offerings: Offering[];
@@ -91,6 +92,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const [offerings, setOfferings] = useState<Offering[]>(INITIAL_OFFERINGS);
   const [therapists, setTherapists] = useState<Therapist[]>(INITIAL_THERAPISTS);
   const [weeklySchedule, setWeeklySchedule] = useState<RecurringScheduleDay[]>(DEFAULT_WEEKLY_SCHEDULE);
+  const [therapistSchedules, setTherapistSchedules] = useState<Record<string, RecurringScheduleDay[]>>({});
   const [leaveExceptions, setLeaveExceptions] = useState<LeaveException[]>(INITIAL_LEAVE_EXCEPTIONS);
   const [intakeTemplates, setIntakeTemplates] = useState<IntakeTemplate[]>(INITIAL_INTAKE_TEMPLATES);
   const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
@@ -119,6 +121,9 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         }
         if (Array.isArray(data.weeklySchedule) && data.weeklySchedule.length > 0) {
           setWeeklySchedule(data.weeklySchedule);
+        }
+        if (data.therapistSchedules && typeof data.therapistSchedules === "object") {
+          setTherapistSchedules(data.therapistSchedules);
         }
         if (Array.isArray(data.leaveExceptions)) {
           setLeaveExceptions(data.leaveExceptions);
@@ -252,7 +257,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     // Check weekday schedule using UTC noon to avoid timezone day-shift
     const date = new Date(`${dateStr}T12:00:00Z`);
     const dayOfWeek = date.getUTCDay();
-    const daySchedule = weeklySchedule.find((d) => d.dayOfWeek === dayOfWeek);
+    const activeSchedule =
+      therapistId && Array.isArray(therapistSchedules[therapistId]) && therapistSchedules[therapistId].length > 0
+        ? therapistSchedules[therapistId]
+        : weeklySchedule;
+    const daySchedule = activeSchedule.find((d) => d.dayOfWeek === dayOfWeek);
     if (!daySchedule || !daySchedule.active || daySchedule.slots.length === 0) {
       return false;
     }
@@ -267,27 +276,15 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
 
     const date = new Date(`${dateStr}T12:00:00Z`);
     const dayOfWeek = date.getUTCDay();
-    const daySchedule = weeklySchedule.find((d) => d.dayOfWeek === dayOfWeek);
+    const activeSchedule =
+      Array.isArray(therapistSchedules[therapistId]) && therapistSchedules[therapistId].length > 0
+        ? therapistSchedules[therapistId]
+        : weeklySchedule;
+    const daySchedule = activeSchedule.find((d) => d.dayOfWeek === dayOfWeek);
     if (!daySchedule) return [];
 
-    // Synthesize candidate slots based on day's time ranges
-    const candidateSlots: string[] = [];
-    daySchedule.slots.forEach((range) => {
-      const [startH] = range.startTime.split(":").map(Number);
-      const [endH] = range.endTime.split(":").map(Number);
-
-      for (let h = startH; h < endH; h++) {
-        const startHour12 = h > 12 ? h - 12 : h === 0 ? 12 : h;
-        const ampm = h >= 12 ? "PM" : "AM";
-        const endHourVal = h + 1;
-        const endHour12 = endHourVal > 12 ? endHourVal - 12 : endHourVal === 0 ? 12 : endHourVal;
-        const endAmpm = endHourVal >= 12 ? "PM" : "AM";
-
-        candidateSlots.push(
-          `${startHour12}:00 ${ampm} - ${endHour12}:00 ${endAmpm}`
-        );
-      }
-    });
+    // Synthesize candidate slots based on therapist's saved periods, duration, and break/interval buffer
+    const candidateSlots = generateCandidateSlotsForDay(daySchedule);
 
     // Exclude already booked slots from both local bookings and live server occupiedSlots
     const bookedForSlot = new Set<string>([

@@ -263,6 +263,7 @@ export interface ManualInvoiceInput {
   customerName: string;
   customerEmail?: string;
   customerPhone?: string;
+  customerAddress?: string;
   invoiceDate?: string;
   items: unknown;
   discountAmount?: number;
@@ -318,6 +319,7 @@ export async function createEffectiveManualInvoice(
     customerName,
     customerEmail: input.customerEmail?.trim() || undefined,
     customerPhone: input.customerPhone?.trim() || undefined,
+    customerAddress: input.customerAddress?.trim() || undefined,
     invoiceDate,
     items,
     subtotalAmount: totals.subtotalAmount,
@@ -393,6 +395,7 @@ export async function updateEffectiveDraftInvoice(
     customerName,
     customerEmail: input.customerEmail?.trim() || undefined,
     customerPhone: input.customerPhone?.trim() || undefined,
+    customerAddress: input.customerAddress?.trim() || existing.customerAddress,
     invoiceDate:
       typeof input.invoiceDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.invoiceDate.trim())
         ? input.invoiceDate.trim()

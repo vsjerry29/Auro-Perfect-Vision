@@ -10,6 +10,7 @@ import {
   getAdminNotificationEmail,
   getEmailReplyTo,
 } from "@/lib/server/email";
+import { sendClinicWhatsAppNotification, WhatsAppDispatchResult } from "@/lib/server/whatsapp";
 
 const ALLOWED_VISIT_PURPOSES = [
   "General Eye Check-up",
@@ -167,6 +168,33 @@ export async function POST(request: Request) {
         console.warn("[General Appointment Client Email Notice]:", clientErr.message);
       }
 
+      let clinicWhatsAppResult: WhatsAppDispatchResult = {
+        success: false,
+        provider: "mock",
+        status: "failed",
+        error: "Skipped",
+      };
+      try {
+        clinicWhatsAppResult = await sendClinicWhatsAppNotification({
+          idempotencyKey: `wa:inquiry:${inquiry.reference}`,
+          bookingReference: inquiry.reference,
+          customerName: inquiry.name,
+          customerPhone: inquiry.phone || phone,
+          appointmentType: "General Consultation",
+          serviceName: visitPurpose,
+          requestedDate: preferredDate || undefined,
+          requestedTime: preferredTime || undefined,
+          statusLabel: "Pending Request",
+        });
+      } catch (waErr: unknown) {
+        clinicWhatsAppResult = {
+          success: false,
+          provider: "mock",
+          status: "failed",
+          error: waErr instanceof Error ? waErr.message : "WhatsApp dispatch error",
+        };
+      }
+
       return NextResponse.json({
         success: true,
         reference: inquiry.reference,
@@ -174,6 +202,7 @@ export async function POST(request: Request) {
         notifications: {
           adminEmail: adminEmailResult,
           customerEmail: customerEmailResult,
+          clinicWhatsApp: clinicWhatsAppResult,
         },
         message:
           "Thank you. Our team has received your request and will contact you to confirm your appointment.",

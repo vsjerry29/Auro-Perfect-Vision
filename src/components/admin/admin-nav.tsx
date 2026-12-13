@@ -24,6 +24,8 @@ import {
   LogOut,
   Activity,
   FileText,
+  Clock,
+  Bell,
 } from "lucide-react";
 
 interface NavGroup {
@@ -90,6 +92,9 @@ export function AdminNav() {
         { label: "Therapies Catalogue", href: "/admin/offerings", icon: Layers },
         { label: "Flagship Programmes", href: "/admin/programmes", icon: Compass },
         { label: "Practitioners Roster", href: "/admin/therapists", icon: Users },
+        ...(user?.role === "super_admin"
+          ? [{ label: "Therapist Schedules", href: "/admin/schedules", icon: Clock }]
+          : []),
         { label: "Intake Form Builder", href: "/admin/intake-builder", icon: FileCode2 },
       ],
     },
@@ -103,7 +108,9 @@ export function AdminNav() {
     {
       group: "Finance & Admin",
       items: [
-        { label: "Payments & Invoices", href: "/admin/payments", icon: CreditCard },
+        { label: "Invoices & Billing", href: "/admin/invoices", icon: FileText },
+        { label: "Payments Ledger", href: "/admin/payments", icon: CreditCard },
+        { label: "Notifications & WhatsApp", href: "/admin/notifications", icon: Bell },
         { label: "Manage Staff Users", href: "/admin/users", icon: UserCheck },
         { label: "Compliance & Audit", href: "/admin/audit", icon: ShieldAlert },
         { label: "System Settings", href: "/admin/settings", icon: Settings },

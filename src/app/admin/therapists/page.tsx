@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Therapist, Offering } from "@/lib/types";
+import { TeamAvatar } from "@/components/public/team-avatar";
 import {
   Plus,
   Edit2,
@@ -348,9 +349,12 @@ export default function AdminTherapistsPage() {
               >
                 <div>
                   <div className="flex items-start gap-4">
-                    <div className="w-20 h-20 rounded-full overflow-hidden bg-canvas-dark border-2 border-brand-purple/20 shrink-0">
-                      <img src={t.photoUrl} alt={t.displayName} className="w-full h-full object-cover" />
-                    </div>
+                    <TeamAvatar
+                      src={t.photoUrl}
+                      name={t.displayName}
+                      className="w-20 h-20 rounded-full"
+                      showIcon={false}
+                    />
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -504,13 +508,12 @@ export default function AdminTherapistsPage() {
         >
           <form onSubmit={handleSave} className="space-y-4 text-xs">
             <div className="flex items-center gap-4">
-              <div className="w-20 h-20 rounded-full overflow-hidden bg-canvas-dark border-2 border-brand-purple/30 shrink-0">
-                {photoUrl ? (
-                  <img src={photoUrl} alt="Portrait" className="w-full h-full object-cover" />
-                ) : (
-                  <User className="w-8 h-8 text-ink-muted m-auto" />
-                )}
-              </div>
+              <TeamAvatar
+                src={photoUrl}
+                name={displayName || "Practitioner"}
+                className="w-20 h-20 rounded-full"
+                showIcon={false}
+              />
               <div>
                 <input
                   ref={fileInputRef}
@@ -519,17 +522,30 @@ export default function AdminTherapistsPage() {
                   className="hidden"
                   onChange={handleImageUpload}
                 />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-xs gap-1.5"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{uploading ? "Uploading..." : "Upload Portrait"}</span>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-xs gap-1.5"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploading ? "Uploading..." : photoUrl ? "Replace Portrait" : "Upload Portrait"}</span>
+                  </Button>
+                  {photoUrl && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      onClick={() => setPhotoUrl("")}
+                      className="text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
+                    >
+                      Remove Photo
+                    </Button>
+                  )}
+                </div>
                 <p className="text-[10px] text-ink-muted mt-1">Square or portrait JPG/PNG/WebP up to 10MB</p>
               </div>
             </div>

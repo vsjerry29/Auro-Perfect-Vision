@@ -6,6 +6,7 @@ import {
   getEffectiveSiteContent,
   getEffectiveIntakeTemplates,
   getEffectiveWeeklySchedule,
+  getEffectiveTherapistScheduleMap,
   getEffectiveLeaveExceptions,
   getEffectiveBookings,
 } from "@/lib/server/cms";
@@ -42,6 +43,10 @@ export async function GET() {
       timeSlot: b.timeSlot,
     }));
 
+  const therapistSchedules = await getEffectiveTherapistScheduleMap(
+    therapists.map((t) => t.id)
+  );
+
   return NextResponse.json({
     offerings,
     therapists,
@@ -49,6 +54,7 @@ export async function GET() {
     siteContent,
     intakeTemplates,
     weeklySchedule,
+    therapistSchedules,
     leaveExceptions,
     bookedSlots,
   });

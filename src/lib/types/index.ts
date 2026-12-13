@@ -185,6 +185,7 @@ export interface InvoiceRecord {
   customerName?: string;
   customerEmail?: string;
   customerPhone?: string;
+  customerAddress?: string;
   invoiceDate?: string;
   items?: InvoiceLineItem[];
   subtotalAmount?: number;

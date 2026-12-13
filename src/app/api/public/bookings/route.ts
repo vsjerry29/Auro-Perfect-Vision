@@ -25,6 +25,8 @@ import {
   getEmailReplyTo,
 } from "@/lib/server/email";
 import { generateBookingReference } from "@/lib/utils";
+import { generateCandidateSlotsForDay } from "@/lib/utils/schedule-slots";
+import { sendClinicWhatsAppNotification, WhatsAppDispatchResult } from "@/lib/server/whatsapp";
 import { Booking } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -156,14 +158,21 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Weekly Clinic Operating Hours Check (public submissions)
+    // 3. Weekly Practitioner & Clinic Operating Hours Check (Asia/Kolkata, public submissions)
     if (!isStaffAdmin) {
       const weekday = parsedDate.getUTCDay();
-      const weeklySchedule = await getEffectiveWeeklySchedule();
+      const weeklySchedule = await getEffectiveWeeklySchedule(therapist.id);
       const daySchedule = weeklySchedule.find((d) => d.dayOfWeek === weekday);
       if (!daySchedule || !daySchedule.active || daySchedule.slots.length === 0) {
         return NextResponse.json(
-          { error: "The centre is closed on the selected day. Please select Monday through Saturday." },
+          { error: `${therapist.displayName} is not scheduled for appointments on the selected day. Please choose another date.` },
+          { status: 400 }
+        );
+      }
+      const allowedSlots = generateCandidateSlotsForDay(daySchedule);
+      if (allowedSlots.length > 0 && !allowedSlots.includes(timeSlot)) {
+        return NextResponse.json(
+          { error: `The selected time slot (${timeSlot}) is outside ${therapist.displayName}'s configured availability.` },
           { status: 400 }
         );
       }
@@ -467,12 +476,42 @@ export async function POST(request: Request) {
       console.warn("[Booking Admin Alert Email Dispatch Notice]:", adminEmailErr.message);
     }
 
+    // 11. Clinic WhatsApp Notification (Meta Cloud API / Mock when unconfigured)
+    let clinicWhatsAppResult: WhatsAppDispatchResult = {
+      success: false,
+      provider: "mock",
+      status: "failed",
+      error: "Skipped",
+    };
+    try {
+      clinicWhatsAppResult = await sendClinicWhatsAppNotification({
+        idempotencyKey: `wa:booking:${saved.bookingReference}`,
+        bookingReference: saved.bookingReference,
+        customerName: saved.clientName,
+        customerPhone: saved.clientPhone || "",
+        appointmentType: "Service",
+        serviceName: saved.offeringTitle,
+        therapistName: saved.therapistName,
+        requestedDate: saved.date,
+        requestedTime: saved.timeSlot,
+        statusLabel: saved.status === "confirmed" ? "Confirmed" : "Pending Approval",
+      });
+    } catch (waErr: unknown) {
+      clinicWhatsAppResult = {
+        success: false,
+        provider: "mock",
+        status: "failed",
+        error: waErr instanceof Error ? waErr.message : "WhatsApp dispatch error",
+      };
+    }
+
     return NextResponse.json({
       success: true,
       booking: saved,
       notifications: {
         customerEmail: customerEmailResult,
         adminEmail: adminEmailResult,
+        clinicWhatsApp: clinicWhatsAppResult,
       },
     });
   } catch (err: any) {

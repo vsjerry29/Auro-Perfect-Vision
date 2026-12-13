@@ -1645,31 +1645,63 @@ export async function deleteEffectiveMediaAsset(id: string): Promise<boolean> {
   return true;
 }
 
-export async function getEffectiveWeeklySchedule(): Promise<RecurringScheduleDay[]> {
+export async function getEffectiveWeeklySchedule(
+  therapistId = "global"
+): Promise<RecurringScheduleDay[]> {
+  const key = therapistId || "global";
   if (isMySQLConfigured()) {
     try {
-      const dbSched = await db.dbGetWeeklySchedule("global");
+      const dbSched = await db.dbGetWeeklySchedule(key);
       if (dbSched.length > 0) {
-        cmsMemoryStore.set("weekly_schedule.json", dbSched);
+        cmsMemoryStore.set(`weekly_schedule_${key}.json`, dbSched);
         return dbSched;
+      }
+      if (key !== "global") {
+        const globalSched = await db.dbGetWeeklySchedule("global");
+        if (globalSched.length > 0) {
+          cmsMemoryStore.set("weekly_schedule.json", globalSched);
+          return globalSched;
+        }
       }
     } catch (err: any) {
       console.warn("[getEffectiveWeeklySchedule MySQL Notice]:", err.message);
     }
   }
+  if (key !== "global") {
+    const custom = cmsMemoryStore.get(`weekly_schedule_${key}.json`) as RecurringScheduleDay[] | undefined;
+    if (custom && custom.length > 0) return custom;
+  }
   return getWeeklySchedule();
 }
 
 export async function saveEffectiveWeeklySchedule(
-  schedule: RecurringScheduleDay[]
+  schedule: RecurringScheduleDay[],
+  therapistId = "global"
 ): Promise<RecurringScheduleDay[]> {
+  const key = therapistId || "global";
   if (isMySQLConfigured()) {
-    const saved = await db.dbSaveWeeklySchedule(schedule, "global");
-    cmsMemoryStore.set("weekly_schedule.json", saved);
+    const saved = await db.dbSaveWeeklySchedule(schedule, key);
+    cmsMemoryStore.set(key === "global" ? "weekly_schedule.json" : `weekly_schedule_${key}.json`, saved);
     return saved;
   }
-  saveWeeklySchedule(schedule);
+  if (key === "global") {
+    saveWeeklySchedule(schedule);
+  } else {
+    cmsMemoryStore.set(`weekly_schedule_${key}.json`, schedule);
+  }
   return schedule;
+}
+
+export async function getEffectiveTherapistScheduleMap(
+  therapistIds: string[]
+): Promise<Record<string, RecurringScheduleDay[]>> {
+  const map: Record<string, RecurringScheduleDay[]> = {};
+  await Promise.all(
+    therapistIds.map(async (tid) => {
+      map[tid] = await getEffectiveWeeklySchedule(tid);
+    })
+  );
+  return map;
 }
 
 export async function getEffectiveLeaveExceptions(): Promise<LeaveException[]> {

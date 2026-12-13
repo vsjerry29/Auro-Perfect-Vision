@@ -20,19 +20,49 @@ export default function AdminNotificationsPage() {
   const [testEmail, setTestEmail] = useState("");
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [waStatus, setWaStatus] = useState<{
+    configured: boolean;
+    provider: string;
+    clinicRecipientMasked: string;
+    templateConfigured: boolean;
+    logs: any[];
+  } | null>(null);
+  const [retryingWaId, setRetryingWaId] = useState<string | null>(null);
 
   const fetchEmailStatus = async () => {
     try {
       setLoadingStatus(true);
-      const res = await fetch("/api/admin/email/status");
+      const [res, waRes] = await Promise.all([
+        fetch("/api/admin/email/status"),
+        fetch("/api/admin/whatsapp"),
+      ]);
       if (res.ok) {
         const data = await res.json();
         setEmailStatus(data);
       }
+      if (waRes.ok) {
+        const waData = await waRes.json();
+        setWaStatus(waData);
+      }
     } catch (err) {
-      console.error("Failed to load email status", err);
+      console.error("Failed to load notification status", err);
     } finally {
       setLoadingStatus(false);
+    }
+  };
+
+  const handleRetryWhatsApp = async (jobId: string) => {
+    setRetryingWaId(jobId);
+    try {
+      const res = await fetch("/api/admin/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId }),
+      });
+      await res.json().catch(() => ({}));
+      await fetchEmailStatus();
+    } finally {
+      setRetryingWaId(null);
     }
   };
 
@@ -321,6 +351,85 @@ export default function AdminNotificationsPage() {
         ) : (
           <div className="p-8 text-center text-xs text-ink-muted">
             No email notification jobs recorded yet. Send a test email above to verify pipeline.
+          </div>
+        )}
+      </div>
+
+      {/* Meta WhatsApp Cloud API Delivery Logs */}
+      <div className="bg-white rounded-2xl border border-ink-border shadow-subtle overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-ink-border flex flex-wrap items-center justify-between gap-2 bg-canvas-light/40">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="w-4 h-4 text-emerald-700" />
+            <div>
+              <h3 className="font-serif text-sm font-medium text-ink">
+                Clinic WhatsApp Booking Alerts (Meta Cloud API)
+              </h3>
+              <p className="text-[11px] text-ink-muted">
+                Provider: <strong>{waStatus?.configured ? "Meta WhatsApp Cloud API (Live)" : "Mock Logger (Credentials not configured)"}</strong>
+                {" • "}Recipient: <strong>{waStatus?.clinicRecipientMasked || "Not configured"}</strong>
+              </p>
+            </div>
+          </div>
+          <Badge variant={waStatus?.configured ? "sage" : "gold"} className="text-[10px]">
+            {waStatus?.configured ? "Live API Active" : "Mock Mode"}
+          </Badge>
+        </div>
+
+        {waStatus?.logs && waStatus.logs.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-ink-border bg-canvas-light text-ink-muted text-[11px]">
+                  <th className="py-2.5 px-4 font-semibold">Reference</th>
+                  <th className="py-2.5 px-4 font-semibold">Provider</th>
+                  <th className="py-2.5 px-4 font-semibold">Status</th>
+                  <th className="py-2.5 px-4 font-semibold">Attempts</th>
+                  <th className="py-2.5 px-4 font-semibold">Details / Error</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-border">
+                {waStatus.logs.map((log: any) => (
+                  <tr key={log.id} className="hover:bg-canvas-light/50">
+                    <td className="py-2.5 px-4 font-mono font-bold text-ink">{log.bookingReference}</td>
+                    <td className="py-2.5 px-4 text-ink-muted">{log.provider}</td>
+                    <td className="py-2.5 px-4">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          log.status === "sent"
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : log.status === "mock_logged"
+                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                              : "bg-red-50 text-red-800 border border-red-200"
+                        }`}
+                      >
+                        {log.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-ink-muted">{log.attempts}</td>
+                    <td className="py-2.5 px-4 text-ink-muted text-[11px] max-w-xs truncate">
+                      {log.errorMessage || "Sent via Meta Cloud API"}
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      {log.status === "failed" && (
+                        <button
+                          type="button"
+                          disabled={retryingWaId === log.id}
+                          onClick={() => handleRetryWhatsApp(log.id)}
+                          className="px-2.5 py-1 rounded-lg bg-brand-purple text-white text-[11px] font-semibold hover:bg-brand-violet disabled:opacity-50"
+                        >
+                          {retryingWaId === log.id ? "Retrying..." : "Retry"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="p-6 text-center text-xs text-ink-muted">
+            No WhatsApp clinic notifications triggered yet.
           </div>
         )}
       </div>

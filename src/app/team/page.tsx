@@ -1,7 +1,8 @@
 import React from "react";
 import Link from "next/link";
 import { getEffectiveTherapists } from "@/lib/server/cms";
-import { Award, Calendar, UserCheck } from "lucide-react";
+import { Award, Calendar } from "lucide-react";
+import { TeamAvatar } from "@/components/public/team-avatar";
 
 export const dynamic = "force-dynamic";
 
@@ -10,14 +11,6 @@ export const metadata = {
   description:
     "Meet our Senior Ophthalmologists at Auro Perfect Vision (APV), Centre for Integral Vision Care in Pondicherry.",
 };
-
-function getInitials(name: string): string {
-  const clean = name.replace(/^Dr\.?\s+/i, "").trim();
-  const parts = clean.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "DR";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
-}
 
 export default async function TeamDirectoryPage() {
   const therapists = await getEffectiveTherapists(false); // published & active only
@@ -45,22 +38,11 @@ export default async function TeamDirectoryPage() {
               className="bg-white rounded-3xl overflow-hidden border border-brand-gray/80 shadow-[0_4px_24px_rgba(0,0,0,0.04)] p-8 flex flex-col justify-between space-y-6"
             >
               <div className="flex items-center gap-5">
-                <div className="w-24 h-24 rounded-2xl overflow-hidden shrink-0 border-2 border-brand-purple/20 shadow-sm bg-brand-lavender/50 flex items-center justify-center">
-                  {therapist.photoUrl ? (
-                    <img
-                      src={therapist.photoUrl}
-                      alt={therapist.displayName}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-brand-purple">
-                      <UserCheck className="w-7 h-7 text-brand-orange mb-0.5" />
-                      <span className="font-sora text-sm font-bold tracking-wider">
-                        {getInitials(therapist.displayName)}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                <TeamAvatar
+                  src={therapist.photoUrl}
+                  name={therapist.displayName}
+                  className="w-24 h-24 rounded-2xl"
+                />
 
                 <div className="space-y-1">
                   <h2 className="font-sora text-2xl font-bold text-brand-charcoal">
