@@ -2,6 +2,8 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getEffectiveOfferingBySlug, getEffectiveTherapists } from "@/lib/server/cms";
+import { TeamAvatar } from "@/components/public/team-avatar";
+import { SafeImage } from "@/components/ui/safe-image";
 import {
   Clock,
   User,
@@ -127,11 +129,12 @@ export default async function OfferingDetailPage({ params }: OfferingDetailPageP
             </div>
 
             {/* Featured Image */}
-            <div className="rounded-3xl overflow-hidden shadow-md border border-brand-gray/80 bg-white">
-              <img
+            <div className="rounded-3xl overflow-hidden shadow-md border border-brand-gray/80 bg-white h-80 sm:h-96">
+              <SafeImage
                 src={offering.imageUrl}
                 alt={offering.title}
-                className="w-full h-80 sm:h-96 object-cover"
+                fallbackLabel={offering.title}
+                className="w-full h-full object-cover"
               />
             </div>
 
@@ -229,13 +232,13 @@ export default async function OfferingDetailPage({ params }: OfferingDetailPageP
                       key={therapist.id}
                       className="p-4 rounded-2xl border border-brand-gray bg-[#FAF9FC] flex items-center gap-4"
                     >
-                      <div className="w-14 h-14 rounded-full overflow-hidden flex-shrink-0 border-2 border-brand-purple/30">
-                        <img
-                          src={therapist.photoUrl}
-                          alt={therapist.displayName}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
+                      <TeamAvatar
+                        src={therapist.photoUrl}
+                        name={therapist.displayName}
+                        className="w-14 h-14 rounded-full border-brand-purple/30"
+                        showIcon={false}
+                        initialsClassName="text-xs"
+                      />
                       <div>
                         <h4 className="font-sora text-sm font-bold text-brand-charcoal">
                           {therapist.displayName}

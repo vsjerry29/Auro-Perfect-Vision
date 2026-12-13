@@ -263,7 +263,12 @@ export default function AdminOverviewPage() {
               {recentBookings.map((b) => (
                 <tr key={b.id} className="hover:bg-canvas-light/50 transition-colors">
                   <td className="px-5 py-3.5 font-mono font-medium text-plum">
-                    {b.bookingReference}
+                    <Link
+                      href={`/admin/bookings?bookingId=${encodeURIComponent(b.id)}`}
+                      className="hover:underline font-bold"
+                    >
+                      {b.bookingReference}
+                    </Link>
                   </td>
                   <td className="px-5 py-3.5">
                     <span className="font-medium block text-ink">{b.clientName}</span>

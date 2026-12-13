@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowRight, BookOpen, Clock, Sparkles } from "lucide-react";
 import { BlogPost } from "@/lib/types";
+import { SafeImage } from "@/components/ui/safe-image";
 
 interface ArticlesPreviewProps {
   initialBlogs?: BlogPost[];
@@ -48,9 +49,10 @@ export function ArticlesPreview({ initialBlogs }: ArticlesPreviewProps) {
             >
               <div>
                 <div className="aspect-[16/9] overflow-hidden bg-brand-gray">
-                  <img
+                  <SafeImage
                     src={post.coverImage}
                     alt={post.title}
+                    fallbackLabel={post.category}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     loading="lazy"
                   />

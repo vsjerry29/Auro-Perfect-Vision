@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { SafeImage } from "@/components/ui/safe-image";
 import { Compass, Calendar, Users, MapPin, CheckCircle2, ArrowRight } from "lucide-react";
 
 export function FlagshipProgrammesPreview() {
@@ -96,9 +97,10 @@ export function FlagshipProgrammesPreview() {
           <div className="lg:col-span-6 relative">
             <div className="relative mx-auto max-w-lg lg:max-w-none">
               <div className="aspect-[4/3] rounded-3xl overflow-hidden shadow-2xl border-4 border-white/20 bg-brand-purple">
-                <img
+                <SafeImage
                   src="https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1400&q=80"
                   alt="Pondicherry Residential Eye Camp Retreat"
+                  fallbackLabel="7-Day Residential Eye Camp"
                   className="w-full h-full object-cover"
                   loading="lazy"
                 />

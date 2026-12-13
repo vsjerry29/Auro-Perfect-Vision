@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import type { Booking, LeaveException, RecurringScheduleDay, Therapist } from "@/lib/types";
 import {
   createPeriodId,
@@ -35,7 +37,10 @@ interface SavedDraftInfo {
   updatedAt: string;
 }
 
-export default function SuperAdminSchedulesPage() {
+function SuperAdminSchedulesContent() {
+  const searchParams = useSearchParams();
+  const initialTherapistParam = searchParams.get("therapistId") || "global";
+
   const [therapists, setTherapists] = useState<Therapist[]>([]);
   const [globalSchedule, setGlobalSchedule] = useState<RecurringScheduleDay[]>([]);
   const [therapistSchedules, setTherapistSchedules] = useState<Record<string, RecurringScheduleDay[]>>({});
@@ -43,7 +48,7 @@ export default function SuperAdminSchedulesPage() {
   const [leaveExceptions, setLeaveExceptions] = useState<LeaveException[]>([]);
   const [upcomingBookings, setUpcomingBookings] = useState<Booking[]>([]);
 
-  const [selectedTherapistId, setSelectedTherapistId] = useState<string>("global");
+  const [selectedTherapistId, setSelectedTherapistId] = useState<string>(initialTherapistParam);
   const {
     present: draftSchedule,
     baseline: savedBaseline,
@@ -116,7 +121,20 @@ export default function SuperAdminSchedulesPage() {
         targetScope === "global"
           ? data.globalSchedule || []
           : data.therapistSchedules?.[targetScope] || data.globalSchedule || [];
-      resetScheduleHistory(ensureSchedulePeriodIds(structuredClone(activeSched)));
+      const cleanBaseline = ensureSchedulePeriodIds(structuredClone(activeSched));
+      resetScheduleHistory(cleanBaseline);
+
+      // Restore unsaved working draft if returning from booking conflict resolution
+      try {
+        const preservedRaw = sessionStorage.getItem(`apv_schedule_unsaved_${targetScope}`);
+        if (preservedRaw) {
+          const parsedDraft = JSON.parse(preservedRaw);
+          if (Array.isArray(parsedDraft) && parsedDraft.length > 0) {
+            setDraftSchedule(ensureSchedulePeriodIds(parsedDraft));
+            showToast("Restored your unsaved schedule draft and refreshed booking conflicts.");
+          }
+        }
+      } catch {}
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to load schedules");
     } finally {
@@ -125,8 +143,18 @@ export default function SuperAdminSchedulesPage() {
   };
 
   useEffect(() => {
-    loadData("global");
+    loadData(initialTherapistParam);
   }, []);
+
+  const preserveUnsavedDraftForNavigation = () => {
+    if (!isDirty) return;
+    try {
+      sessionStorage.setItem(
+        `apv_schedule_unsaved_${selectedTherapistId}`,
+        JSON.stringify(draftSchedule)
+      );
+    } catch {}
+  };
 
   const handleSelectTherapist = (id: string) => {
     if (isDirty && !confirm("You have unsaved schedule changes. Switch practitioner and discard unsaved edits?")) {
@@ -402,6 +430,9 @@ export default function SuperAdminSchedulesPage() {
         return;
       }
       setReviewSummaryOpen(false);
+      try {
+        sessionStorage.removeItem(`apv_schedule_unsaved_${selectedTherapistId}`);
+      } catch {}
       showToast("Schedule published to MySQL and synchronized with public booking calendar (IST).");
       await loadData(selectedTherapistId);
     } catch {
@@ -535,7 +566,12 @@ export default function SuperAdminSchedulesPage() {
           {isDirty && (
             <button
               type="button"
-              onClick={discard}
+              onClick={() => {
+                try {
+                  sessionStorage.removeItem(`apv_schedule_unsaved_${selectedTherapistId}`);
+                } catch {}
+                discard();
+              }}
               className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100"
             >
               Discard Changes
@@ -598,24 +634,68 @@ export default function SuperAdminSchedulesPage() {
         </div>
       )}
 
-      {/* Affected Bookings Warning */}
+      {/* Affected Bookings Warning with Clickable Deep Links */}
       {affectedBookings.length > 0 && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-2">
-          <div className="flex items-center gap-2 font-bold">
-            <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>
-              Schedule Impact Notice: {affectedBookings.length} upcoming appointment(s) fall outside your proposed draft timings
-              {confirmedConflicts.length > 0 ? ` (${confirmedConflicts.length} confirmed — saving is blocked until resolved)` : ""}.
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {affectedBookings.slice(0, 6).map((b) => (
-              <span
-                key={b.id}
-                className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 font-mono text-[11px]"
-              >
-                {b.bookingReference} • {b.date} ({b.timeSlot}) [{b.status}]
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold">
+              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                Schedule Impact Notice: {affectedBookings.length} upcoming appointment(s) fall outside your proposed draft timings
+                {confirmedConflicts.length > 0
+                  ? ` (${confirmedConflicts.length} confirmed — saving is blocked until resolved)`
+                  : " (pending approval only)"}.
               </span>
+            </div>
+            {affectedBookings.length > 1 && (
+              <Link
+                href={`/admin/bookings?filterIds=${encodeURIComponent(
+                  affectedBookings.map((b) => b.id).join(",")
+                )}&returnTo=${encodeURIComponent(
+                  `/admin/schedules?therapistId=${selectedTherapistId}`
+                )}`}
+                onClick={preserveUnsavedDraftForNavigation}
+                className="px-3 py-1 rounded-lg bg-white border border-amber-300 font-bold text-brand-purple hover:bg-brand-lavender/30"
+              >
+                View All Affected Appointments ({affectedBookings.length})
+              </Link>
+            )}
+          </div>
+          <p className="text-[11px] text-amber-900">
+            Click any appointment below to review, reschedule, or cancel it in Bookings. Your unsaved schedule draft is preserved when you return.
+          </p>
+          <div className="flex flex-col gap-2">
+            {affectedBookings.map((b) => (
+              <Link
+                key={b.id}
+                href={`/admin/bookings?bookingId=${encodeURIComponent(b.id)}&returnTo=${encodeURIComponent(
+                  `/admin/schedules?therapistId=${selectedTherapistId}`
+                )}`}
+                onClick={preserveUnsavedDraftForNavigation}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-amber-200 hover:border-brand-purple hover:bg-brand-lavender/20 transition-colors"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono font-bold text-brand-purple underline">
+                    {b.bookingReference}
+                  </span>
+                  <span className="text-ink font-medium">{b.clientName}</span>
+                  <span className="text-ink-muted">
+                    — {b.date} ({b.timeSlot})
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      b.status === "confirmed"
+                        ? "bg-rose-100 text-rose-800 border border-rose-200"
+                        : "bg-amber-100 text-amber-800 border border-amber-200"
+                    }`}
+                  >
+                    {b.status === "confirmed" ? "Confirmed (Blocking)" : "Pending"}
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-brand-purple">
+                  View Appointment →
+                </span>
+              </Link>
             ))}
           </div>
         </div>
@@ -935,13 +1015,19 @@ export default function SuperAdminSchedulesPage() {
                   <p className="text-ink-muted text-center py-4">No upcoming appointments scheduled.</p>
                 ) : (
                   filteredUpcomingBookings.slice(0, 15).map((b) => (
-                    <div
+                    <Link
                       key={b.id}
-                      className="p-2.5 rounded-xl bg-surface-warm/60 border border-brand-gray space-y-0.5"
+                      href={`/admin/bookings?bookingId=${encodeURIComponent(b.id)}&returnTo=${encodeURIComponent(
+                        `/admin/schedules?therapistId=${selectedTherapistId}`
+                      )}`}
+                      onClick={preserveUnsavedDraftForNavigation}
+                      className="block p-2.5 rounded-xl bg-surface-warm/60 border border-brand-gray hover:border-brand-purple transition-colors space-y-0.5"
                     >
                       <div className="flex justify-between font-bold text-ink">
                         <span>{b.date}</span>
-                        <span className="font-mono text-brand-purple">{b.bookingReference}</span>
+                        <span className="font-mono text-brand-purple underline">
+                          {b.bookingReference}
+                        </span>
                       </div>
                       <div className="text-[11px] text-ink-muted">
                         {b.timeSlot} • {b.therapistName} ({b.status})
@@ -949,7 +1035,7 @@ export default function SuperAdminSchedulesPage() {
                       <div className="text-[11px] text-ink">
                         {b.clientName} ({b.offeringTitle})
                       </div>
-                    </div>
+                    </Link>
                   ))
                 )}
               </div>
@@ -1063,5 +1149,13 @@ export default function SuperAdminSchedulesPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function SuperAdminSchedulesPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-xs text-ink-muted">Loading schedule manager...</div>}>
+      <SuperAdminSchedulesContent />
+    </Suspense>
   );
 }

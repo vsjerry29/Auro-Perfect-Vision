@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useDemoStore } from "@/lib/store";
 import { BlogPost } from "@/lib/types";
+import { SafeImage } from "@/components/ui/safe-image";
 import { Clock, ArrowRight, BookOpen, Search, Sparkles } from "lucide-react";
 
 interface BlogsListingViewProps {
@@ -91,9 +92,10 @@ export function BlogsListingView({ initialBlogs }: BlogsListingViewProps) {
             >
               <div>
                 <div className="aspect-[16/10] overflow-hidden bg-brand-gray relative">
-                  <img
+                  <SafeImage
                     src={post.coverImage}
                     alt={post.title}
+                    fallbackLabel={post.category}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                   />
                   <div className="absolute top-3.5 left-3.5">

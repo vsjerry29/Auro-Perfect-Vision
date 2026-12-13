@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import type { AuditLogEntry } from "@/lib/types";
 import { History, Search, AlertCircle } from "lucide-react";
 
@@ -127,7 +128,24 @@ export default function AdminActivityPage() {
                       {log.action}
                     </td>
                     <td className="p-4 text-ink">
-                      {log.entityType} <span className="font-mono text-[11px] text-ink-muted">({log.entityId})</span>
+                      {log.entityType}{" "}
+                      {(() => {
+                        const t = (log.entityType || "").toLowerCase();
+                        let href = "";
+                        if (t === "booking") href = `/admin/bookings?bookingId=${encodeURIComponent(log.entityId)}`;
+                        else if (t === "invoice" || t === "billingsettings") href = "/admin/invoices";
+                        else if (t === "weeklyschedule" || t === "leaveexception") href = `/admin/schedules?therapistId=${encodeURIComponent(log.entityId)}`;
+                        else if (t === "offering") href = "/admin/offerings";
+                        else if (t === "therapist") href = "/admin/therapists";
+                        else if (t === "programme") href = "/admin/programmes";
+                        return href ? (
+                          <Link href={href} className="font-mono text-[11px] text-brand-purple hover:underline">
+                            ({log.entityId})
+                          </Link>
+                        ) : (
+                          <span className="font-mono text-[11px] text-ink-muted">({log.entityId})</span>
+                        );
+                      })()}
                     </td>
                     <td className="p-4 text-ink-muted max-w-xs truncate">
                       {log.details ? JSON.stringify(log.details) : "—"}

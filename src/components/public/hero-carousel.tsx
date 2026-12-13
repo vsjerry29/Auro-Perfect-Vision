@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Pause, Play, ArrowRight, Sparkles } from "lucide-react";
 import { HeroCarouselSlide } from "@/lib/types";
+import { SafeImage } from "@/components/ui/safe-image";
 
 const FALLBACK_SLIDES: HeroCarouselSlide[] = [
   {
@@ -510,14 +511,14 @@ export function HeroCarousel({ slides, className = "" }: HeroCarouselProps) {
                 }`}
               >
                 {/* Background Image */}
-                <img
+                <SafeImage
                   src={slide.imageUrl}
                   alt={slide.title}
+                  fallbackLabel={slide.title}
                   className={`w-full h-full object-cover transition-transform duration-1000 ease-out ${
                     isActive ? "scale-100" : "scale-105"
                   }`}
                   loading={idx === 0 ? "eager" : "lazy"}
-                  draggable={false}
                 />
               </div>
             );

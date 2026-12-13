@@ -40,18 +40,23 @@ export async function GET(
     }
 
     const uploadDir = getPersistentUploadDir();
-
-    // Prevent directory traversal attacks
-    const requestedPath = path.join(uploadDir, ...filePathSegments);
-    const resolvedPath = path.resolve(requestedPath);
     const resolvedUploadDir = path.resolve(uploadDir);
+    const requestedPath = path.join(uploadDir, ...filePathSegments);
+    let resolvedPath = path.resolve(requestedPath);
 
-    if (!resolvedPath.startsWith(resolvedUploadDir)) {
+    if (!resolvedPath.startsWith(resolvedUploadDir + path.sep) && resolvedPath !== resolvedUploadDir) {
       return new NextResponse("Access forbidden", { status: 403 });
     }
 
+    // Fallback to legacy public/uploads if file predates persistent upload dir
     if (!fs.existsSync(resolvedPath)) {
-      return new NextResponse("File not found", { status: 404 });
+      const legacyDir = path.resolve(process.cwd(), "public", "uploads");
+      const legacyCandidate = path.resolve(path.join(legacyDir, ...filePathSegments));
+      if (legacyCandidate.startsWith(legacyDir + path.sep) && fs.existsSync(legacyCandidate)) {
+        resolvedPath = legacyCandidate;
+      } else {
+        return new NextResponse("File not found", { status: 404 });
+      }
     }
 
     const stat = await fs.promises.stat(resolvedPath);

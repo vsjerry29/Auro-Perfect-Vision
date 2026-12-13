@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Offering, Therapist, OfferingCategory, OfferingFormat, OfferingDelivery } from "@/lib/types";
 import { formatCurrency } from "@/lib/utils";
+import { SafeImage } from "@/components/ui/safe-image";
 import {
   Plus,
   Edit2,
@@ -416,9 +417,10 @@ export default function AdminOfferingsPage() {
               <div>
                 {/* Image and Status Badges */}
                 <div className="relative h-44 rounded-xl overflow-hidden bg-canvas-dark mb-4">
-                  <img
+                  <SafeImage
                     src={offering.imageUrl}
                     alt={offering.title}
+                    fallbackLabel={offering.title}
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">

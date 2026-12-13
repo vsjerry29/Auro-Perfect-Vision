@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { formatCurrency } from "@/lib/utils";
 import { CreditCard, CheckCircle2, Clock, AlertCircle, FileText, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -132,9 +133,12 @@ export default function AdminPaymentsPage() {
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-plum">
+                      <Link
+                        href={`/admin/bookings?bookingId=${encodeURIComponent(b.id)}`}
+                        className="font-mono text-xs font-bold text-plum hover:underline"
+                      >
                         {b.bookingReference}
-                      </span>
+                      </Link>
                       <Badge variant="warning" className="text-[10px]">
                         {(b.paymentMethod || "offline").replace("_", " ")}
                       </Badge>

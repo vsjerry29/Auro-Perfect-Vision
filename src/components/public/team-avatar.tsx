@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { UserCheck } from "lucide-react";
 
 interface TeamAvatarProps {
@@ -9,6 +9,7 @@ interface TeamAvatarProps {
   className?: string;
   imgClassName?: string;
   showIcon?: boolean;
+  initialsClassName?: string;
 }
 
 export function getInitials(name: string): string {
@@ -39,11 +40,20 @@ export function TeamAvatar({
   className = "w-24 h-24 rounded-2xl",
   imgClassName = "w-full h-full object-cover",
   showIcon = true,
+  initialsClassName = "text-sm",
 }: TeamAvatarProps) {
   const [failed, setFailed] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setFailed(false);
+  }, [src]);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth === 0) {
+      setFailed(true);
+    }
   }, [src]);
 
   const validSrc = isValidAvatarSrc(src) && !failed;
@@ -51,10 +61,12 @@ export function TeamAvatar({
   return (
     <div
       className={`overflow-hidden shrink-0 border-2 border-brand-purple/20 shadow-sm bg-brand-lavender/50 flex items-center justify-center ${className}`}
+      role="img"
       aria-label={name}
     >
       {validSrc ? (
         <img
+          ref={imgRef}
           src={src}
           alt={name}
           className={imgClassName}
@@ -63,8 +75,8 @@ export function TeamAvatar({
         />
       ) : (
         <div className="flex flex-col items-center justify-center text-brand-purple select-none">
-          {showIcon && <UserCheck className="w-6 h-6 text-brand-orange mb-0.5" />}
-          <span className="font-sora text-sm font-bold tracking-wider">
+          {showIcon && <UserCheck className="w-5 h-5 text-brand-orange mb-0.5" />}
+          <span className={`font-sora font-bold tracking-wider ${initialsClassName}`}>
             {getInitials(name)}
           </span>
         </div>

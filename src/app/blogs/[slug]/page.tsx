@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getEffectiveBlogPostBySlug, getEffectiveBlogPosts } from "@/lib/server/cms";
+import { SafeImage } from "@/components/ui/safe-image";
 import { Clock, ArrowLeft, ArrowRight, User, Calendar, ShieldCheck, Sparkles } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -75,11 +76,12 @@ export default async function BlogDetailPage({ params }: BlogDetailPageProps) {
 
       {/* Hero Cover Image */}
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 mb-12">
-        <div className="rounded-3xl overflow-hidden shadow-lg border border-brand-gray/80 bg-white">
-          <img
+        <div className="rounded-3xl overflow-hidden shadow-lg border border-brand-gray/80 bg-white h-80 sm:h-[460px]">
+          <SafeImage
             src={post.coverImage}
             alt={post.title}
-            className="w-full h-80 sm:h-[460px] object-cover"
+            fallbackLabel={post.category}
+            className="w-full h-full object-cover"
           />
         </div>
       </div>

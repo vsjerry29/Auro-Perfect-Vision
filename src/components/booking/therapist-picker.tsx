@@ -2,7 +2,8 @@
 
 import React from "react";
 import { Therapist } from "@/lib/types";
-import { User, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import { TeamAvatar } from "@/components/public/team-avatar";
 
 interface TherapistPickerProps {
   therapists: Therapist[];
@@ -30,17 +31,13 @@ export function TherapistPicker({ therapists, selectedId, onSelect }: TherapistP
                   : "bg-white border-brand-gray hover:border-brand-purple/30 hover:bg-[#FAF9FC]"
               }`}
             >
-              <div className="w-12 h-12 rounded-2xl overflow-hidden flex-shrink-0 border-2 border-brand-purple/20 bg-brand-lavender/50 flex items-center justify-center">
-                {therapist.photoUrl ? (
-                  <img
-                    src={therapist.photoUrl}
-                    alt={therapist.displayName}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <User className="w-5 h-5 text-brand-purple" />
-                )}
-              </div>
+              <TeamAvatar
+                src={therapist.photoUrl}
+                name={therapist.displayName}
+                className="w-12 h-12 rounded-2xl"
+                showIcon={false}
+                initialsClassName="text-xs"
+              />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
                   <h4 className="font-sora text-sm font-bold text-brand-charcoal truncate">

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Clock, MapPin, Globe, Users, User, ArrowRight, Calendar, Sparkles } from "lucide-react";
 import { Offering } from "@/lib/types";
+import { SafeImage } from "@/components/ui/safe-image";
 
 interface FeaturedTherapiesProps {
   initialOfferings?: Offering[];
@@ -88,9 +89,10 @@ export function FeaturedTherapies({ initialOfferings }: FeaturedTherapiesProps) 
                 <div>
                   {/* Photo Container */}
                   <div className="relative aspect-[16/10] overflow-hidden bg-brand-gray">
-                    <img
+                    <SafeImage
                       src={offering.imageUrl}
                       alt={offering.title}
+                      fallbackLabel={offering.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       loading="lazy"
                     />

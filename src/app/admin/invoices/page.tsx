@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { formatCurrency } from "@/lib/utils";
 import type { BillingSettings, InvoiceLineItem, InvoiceRecord } from "@/lib/types";
 import {
@@ -436,9 +437,12 @@ export default function AdminInvoicesPage() {
                       </td>
                       <td className="p-4 text-ink-muted">
                         {inv.bookingId ? (
-                          <span className="font-mono text-[11px] px-2 py-0.5 bg-brand-lavender/40 text-brand-purple rounded">
+                          <Link
+                            href={`/admin/bookings?bookingId=${encodeURIComponent(inv.bookingId)}`}
+                            className="font-mono text-[11px] px-2 py-0.5 bg-brand-lavender/40 text-brand-purple rounded hover:underline inline-block"
+                          >
                             Booking Linked
-                          </span>
+                          </Link>
                         ) : (
                           <span className="text-[11px] px-2 py-0.5 bg-surface-warm border border-brand-gray rounded">
                             Manual Invoice

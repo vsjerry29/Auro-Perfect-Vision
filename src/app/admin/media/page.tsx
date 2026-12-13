@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
+import { SafeImage } from "@/components/ui/safe-image";
 import {
   Image as ImageIcon,
   Upload,
@@ -211,9 +212,10 @@ export default function AdminMediaPage() {
               >
                 {/* Image Preview Container */}
                 <div className="relative aspect-square bg-ivory/60 border-b border-ink-border/50 flex items-center justify-center overflow-hidden">
-                  <img
+                  <SafeImage
                     src={asset.publicUrl}
                     alt={asset.altText || asset.fileName}
+                    fallbackLabel={asset.originalName || asset.fileName}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     loading="lazy"
                   />

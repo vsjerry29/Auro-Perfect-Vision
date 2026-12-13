@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { useDemoStore } from "@/lib/store";
 import { Offering } from "@/lib/types";
+import { SafeImage } from "@/components/ui/safe-image";
 import { formatCurrency } from "@/lib/utils";
 import {
   Search,
@@ -215,9 +216,10 @@ export function TherapiesCatalogueView({ initialOfferings }: TherapiesCatalogueV
                 >
                   {/* Photo Thumbnail */}
                   <div className="relative aspect-[16/10] overflow-hidden bg-brand-gray">
-                    <img
+                    <SafeImage
                       src={offering.imageUrl}
                       alt={offering.title}
+                      fallbackLabel={offering.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-60" />

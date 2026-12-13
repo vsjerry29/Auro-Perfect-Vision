@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { formatCurrency } from "@/lib/utils";
 import {
   Search,
@@ -11,17 +13,30 @@ import {
   AlertCircle,
   Check,
   X,
+  ArrowLeft,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 
-export default function AdminBookingsPage() {
+function AdminBookingsContent() {
+  const searchParams = useSearchParams();
+  const deepLinkBookingId = searchParams.get("bookingId") || "";
+  const deepLinkRef = searchParams.get("ref") || "";
+  const filterIdsParam = searchParams.get("filterIds") || "";
+  const rawReturnTo = searchParams.get("returnTo") || "";
+  const safeReturnTo = rawReturnTo.startsWith("/admin/") ? rawReturnTo : "";
+
   const [bookings, setBookings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [bookingStatusFilter, setBookingStatusFilter] = useState("all");
   const [paymentStatusFilter, setPaymentStatusFilter] = useState("all");
+  const [activeFilterIds, setActiveFilterIds] = useState<string[]>(() =>
+    filterIdsParam ? filterIdsParam.split(",").map((s) => s.trim()).filter(Boolean) : []
+  );
+  const [highlightedBookingId, setHighlightedBookingId] = useState<string>("");
+  const [deepLinkNotFound, setDeepLinkNotFound] = useState<string | null>(null);
   const [activeBooking, setActiveBooking] = useState<any>(null);
   const [confirmApproveBooking, setConfirmApproveBooking] = useState<any>(null);
   const [rejectBookingTarget, setRejectBookingTarget] = useState<any>(null);
@@ -44,6 +59,41 @@ export default function AdminBookingsPage() {
   useEffect(() => {
     fetchBookings();
   }, []);
+
+  useEffect(() => {
+    setActiveFilterIds(
+      filterIdsParam ? filterIdsParam.split(",").map((s) => s.trim()).filter(Boolean) : []
+    );
+  }, [filterIdsParam]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!deepLinkBookingId && !deepLinkRef) {
+      setDeepLinkNotFound(null);
+      return;
+    }
+    const found = bookings.find(
+      (b) =>
+        (deepLinkBookingId && b.id === deepLinkBookingId) ||
+        (deepLinkRef && b.bookingReference?.toLowerCase() === deepLinkRef.toLowerCase())
+    );
+    if (found) {
+      setDeepLinkNotFound(null);
+      setHighlightedBookingId(found.id);
+      setBookingStatusFilter("all");
+      setPaymentStatusFilter("all");
+      setSearchTerm("");
+      setActiveBooking(found);
+      setTimeout(() => {
+        const el = document.getElementById(`booking-row-${found.id}`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 100);
+    } else {
+      setDeepLinkNotFound(
+        `Appointment "${deepLinkBookingId || deepLinkRef}" could not be found. It may have been removed.`
+      );
+    }
+  }, [loading, bookings, deepLinkBookingId, deepLinkRef]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -135,7 +185,10 @@ export default function AdminBookingsPage() {
       (paymentStatusFilter === "paid" && isPaid(b)) ||
       (paymentStatusFilter === "unpaid" && !isPaid(b));
 
-    return matchesSearch && matchesBookingStatus && matchesPaymentStatus;
+    const matchesFilterIds =
+      activeFilterIds.length === 0 || activeFilterIds.includes(b.id);
+
+    return matchesSearch && matchesBookingStatus && matchesPaymentStatus && matchesFilterIds;
   });
 
   return (
@@ -149,7 +202,16 @@ export default function AdminBookingsPage() {
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-ink-border">
         <div>
-          <span className="text-xs uppercase font-sans tracking-wider text-gold-dark font-semibold">
+          {safeReturnTo && (
+            <Link
+              href={safeReturnTo}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-purple hover:underline mb-2"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Schedule Editor</span>
+            </Link>
+          )}
+          <span className="text-xs uppercase font-sans tracking-wider text-gold-dark font-semibold block">
             Master Records
           </span>
           <h1 className="font-serif text-2xl sm:text-3xl text-ink font-normal">
@@ -160,6 +222,35 @@ export default function AdminBookingsPage() {
           </p>
         </div>
       </div>
+
+      {deepLinkNotFound && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{deepLinkNotFound}</span>
+          </div>
+          {safeReturnTo && (
+            <Link href={safeReturnTo} className="font-semibold underline shrink-0">
+              Return to Schedule Editor
+            </Link>
+          )}
+        </div>
+      )}
+
+      {activeFilterIds.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Showing <strong>{filtered.length}</strong> appointment(s) linked from Schedule Conflict Notice.
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveFilterIds([])}
+            className="px-3 py-1 rounded-lg bg-white border border-amber-300 font-semibold hover:bg-amber-100"
+          >
+            Show All Bookings
+          </button>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col md:flex-row items-center gap-3 bg-white p-4 rounded-2xl border border-ink-border shadow-subtle">
@@ -224,10 +315,25 @@ export default function AdminBookingsPage() {
                   const paid = isPaid(b);
                   const pendingAppr = isPendingApproval(b);
 
+                  const isHighlighted = highlightedBookingId === b.id;
                   return (
-                    <tr key={b.id} className="hover:bg-canvas-light/50 transition-colors">
+                    <tr
+                      id={`booking-row-${b.id}`}
+                      key={b.id}
+                      className={`transition-colors ${
+                        isHighlighted
+                          ? "bg-brand-lavender/45 ring-2 ring-inset ring-brand-purple/40"
+                          : "hover:bg-canvas-light/50"
+                      }`}
+                    >
                       <td className="px-5 py-3.5 font-mono font-medium text-plum">
-                        {b.bookingReference}
+                        <button
+                          type="button"
+                          onClick={() => setActiveBooking(b)}
+                          className="hover:underline font-bold text-left"
+                        >
+                          {b.bookingReference}
+                        </button>
                       </td>
                       <td className="px-5 py-3.5">
                         <span className="font-medium block text-ink">{b.clientName}</span>
@@ -504,5 +610,13 @@ export default function AdminBookingsPage() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+export default function AdminBookingsPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-xs text-ink-muted">Loading bookings...</div>}>
+      <AdminBookingsContent />
+    </Suspense>
   );
 }
