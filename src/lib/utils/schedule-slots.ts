@@ -1,4 +1,4 @@
-import type { Booking, RecurringScheduleDay } from "@/lib/types";
+import type { Booking, LeaveException, RecurringScheduleDay } from "@/lib/types";
 
 export interface SchedulePeriod {
   id?: string;
@@ -264,10 +264,37 @@ export function generateCandidateSlotsForDay(
   return generated.sort((a, b) => a.startM - b.startM).map((g) => g.label);
 }
 
+export function parseSingleTime12Or24(raw: string): number {
+  const s = (raw || "").trim();
+  const m12 = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(s);
+  if (m12) {
+    let h = Number(m12[1]);
+    const mins = Number(m12[2]);
+    const mer = m12[3].toUpperCase();
+    if (h < 1 || h > 12 || mins < 0 || mins > 59) return -1;
+    if (mer === "AM" && h === 12) h = 0;
+    else if (mer === "PM" && h !== 12) h += 12;
+    return h * 60 + mins;
+  }
+  return parseTimeToMinutes(s);
+}
+
+export function parseTimeSlotRange(
+  timeSlot: string
+): { startM: number; endM: number } | null {
+  const parts = (timeSlot || "").split(/\s*[-–—]\s*/);
+  if (parts.length !== 2) return null;
+  const startM = parseSingleTime12Or24(parts[0]);
+  const endM = parseSingleTime12Or24(parts[1]);
+  if (startM < 0 || endM <= startM) return null;
+  return { startM, endM };
+}
+
 export function findConflictingBookingsForSchedule(
   proposedSchedule: RecurringScheduleDay[],
   upcomingBookings: Booking[],
-  therapistId: string
+  therapistId: string,
+  leaveExceptions: LeaveException[] = []
 ): Booking[] {
   const relevantBookings =
     therapistId === "global"
@@ -277,6 +304,18 @@ export function findConflictingBookingsForSchedule(
   const conflicts: Booking[] = [];
   for (const booking of relevantBookings) {
     if (booking.status === "cancelled" || booking.status === "completed") continue;
+
+    // 1. Check genuine leave/holiday exceptions
+    const onLeave = leaveExceptions.some(
+      (l) =>
+        l.date === booking.date &&
+        (l.therapistId === booking.therapistId || l.therapistId === "all")
+    );
+    if (onLeave) {
+      conflicts.push(booking);
+      continue;
+    }
+
     const d = new Date(`${booking.date}T12:00:00Z`);
     if (Number.isNaN(d.getTime())) continue;
     const dow = d.getUTCDay();
@@ -285,6 +324,28 @@ export function findConflictingBookingsForSchedule(
       conflicts.push(booking);
       continue;
     }
+
+    // 2. Existing appointments remain valid if their entire time range fits
+    // within any active working period on that day, regardless of slot-grid alignment.
+    const parsedRange = parseTimeSlotRange(booking.timeSlot);
+    if (parsedRange) {
+      const fitsInPeriod = daySched.slots.some((period) => {
+        const pStart = parseTimeToMinutes(period.startTime);
+        const pEnd = parseTimeToMinutes(period.endTime);
+        return (
+          pStart >= 0 &&
+          pEnd > pStart &&
+          pStart <= parsedRange.startM &&
+          parsedRange.endM <= pEnd
+        );
+      });
+      if (!fitsInPeriod) {
+        conflicts.push(booking);
+      }
+      continue;
+    }
+
+    // 3. Fallback for non-standard/unparseable slot strings
     const validSlots = generateCandidateSlotsForDay(daySched, booking.therapistId, booking.date);
     if (!validSlots.includes(booking.timeSlot)) {
       conflicts.push(booking);

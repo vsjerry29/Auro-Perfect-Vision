@@ -231,8 +231,14 @@ function SuperAdminSchedulesContent() {
   const hasValidationErrors = Object.keys(dayValidationErrors).length > 0;
 
   const affectedBookings = useMemo(
-    () => findConflictingBookingsForSchedule(draftSchedule, upcomingBookings, selectedTherapistId),
-    [draftSchedule, upcomingBookings, selectedTherapistId]
+    () =>
+      findConflictingBookingsForSchedule(
+        draftSchedule,
+        upcomingBookings,
+        selectedTherapistId,
+        leaveExceptions
+      ),
+    [draftSchedule, upcomingBookings, selectedTherapistId, leaveExceptions]
   );
 
   const confirmedConflicts = useMemo(

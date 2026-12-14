@@ -1839,6 +1839,80 @@ async function runRegressionSuite() {
     assert(Array.isArray(activity) && activity.length > 0, "Activity history must return audit events");
   });
 
+  await test("Schedule conflict check allows existing bookings inside working periods (6:00-7:00 PM in 2:30-8:30 PM) and blocks boundary/leave conflicts", () => {
+    const tuesdaySchedule = ensureSchedulePeriodIds([
+      {
+        dayOfWeek: 2, // Tuesday
+        dayName: "Tuesday",
+        active: true,
+        slots: [
+          { startTime: "10:30", endTime: "13:30" },
+          { startTime: "14:30", endTime: "20:30" },
+        ],
+        slotDurationMinutes: 60,
+        bufferMinutes: 15,
+      },
+    ]);
+
+    const baseBooking = {
+      id: "bk-myd27",
+      bookingReference: "APV-2026-MYD27",
+      offeringId: "off-1",
+      offeringTitle: "Eye Yoga for Children & Adults",
+      therapistId: "therapist-vasanth",
+      therapistName: "Mr. Vasanth kumar",
+      date: "2026-12-15", // Tuesday
+      timeSlot: "6:00 PM - 7:00 PM",
+      clientTimezone: "Asia/Kolkata",
+      clientName: "test",
+      clientEmail: "test@example.com",
+      clientPhone: "9999999999",
+      seatsBooked: 1,
+      currency: "INR" as const,
+      totalAmount: 2000,
+      paymentMethod: "offline_cash" as const,
+      paymentStatus: "pending" as const,
+      status: "confirmed" as const,
+      intakeAnswers: {},
+      createdAt: new Date().toISOString(),
+    };
+
+    // 1. Exact confirmed scenario: 6:00 PM - 7:00 PM inside 2:30 PM - 8:30 PM -> 0 conflicts
+    const noConflict = findConflictingBookingsForSchedule(
+      tuesdaySchedule,
+      [baseBooking],
+      "therapist-vasanth",
+      []
+    );
+    assert.strictEqual(noConflict.length, 0, "6:00-7:00 PM inside 2:30-8:30 PM must NOT be flagged as a conflict");
+
+    // 2. Partial boundary crossing: 1:00 PM - 2:00 PM crosses 1:30 PM end of Period 1 -> conflict
+    const boundaryConflict = findConflictingBookingsForSchedule(
+      tuesdaySchedule,
+      [{ ...baseBooking, timeSlot: "1:00 PM - 2:00 PM" }],
+      "therapist-vasanth",
+      []
+    );
+    assert.strictEqual(boundaryConflict.length, 1, "Booking crossing working-period boundary must be flagged");
+
+    // 3. Genuine leave exception on 2026-12-15 -> conflict
+    const leaveConflict = findConflictingBookingsForSchedule(
+      tuesdaySchedule,
+      [baseBooking],
+      "therapist-vasanth",
+      [
+        {
+          id: "leave-1",
+          therapistId: "therapist-vasanth",
+          date: "2026-12-15",
+          reason: "Personal Leave",
+          allDay: true,
+        },
+      ]
+    );
+    assert.strictEqual(leaveConflict.length, 1, "Booking on a leave exception date must be flagged");
+  });
+
   console.log("\n========================================================");
   console.log(`  REGRESSION SUITE COMPLETED: ${passedTests}/${totalTests} TESTS PASSED`);
   if (failedTests.length > 0) {

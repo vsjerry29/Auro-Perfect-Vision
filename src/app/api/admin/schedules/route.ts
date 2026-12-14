@@ -119,14 +119,18 @@ export async function PUT(request: Request) {
 
     // Protect existing upcoming confirmed/pending appointments from invalidating schedule changes
     const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    const allBookings = await getEffectiveBookings();
+    const [allBookings, leaveExceptions] = await Promise.all([
+      getEffectiveBookings(),
+      getEffectiveLeaveExceptions(),
+    ]);
     const upcomingBookings = allBookings.filter(
       (b) => b.status !== "cancelled" && b.date >= todayIst
     );
     const conflicts = findConflictingBookingsForSchedule(
       validatedSchedule,
       upcomingBookings,
-      therapistId
+      therapistId,
+      leaveExceptions
     );
     const confirmedConflicts = conflicts.filter((b) => b.status === "confirmed");
 
