@@ -677,62 +677,72 @@ let schemaInitialized = false;
 /**
  * Initializes all MySQL tables idempotently. Safe to call on application boot.
  */
+let schemaInitPromise: Promise<{ success: boolean; tablesCreated: number; error?: string }> | null = null;
+
 export async function initMySQLSchema(): Promise<{ success: boolean; tablesCreated: number; error?: string }> {
   if (schemaInitialized) return { success: true, tablesCreated: 0 };
+  if (schemaInitPromise) return schemaInitPromise;
 
-  try {
-    let createdCount = 0;
-    for (const statement of MYSQL_SCHEMA_STATEMENTS) {
-      await execute(statement);
-      createdCount++;
-    }
-
-    // Safe backward-compatible schema enhancements
+  schemaInitPromise = (async () => {
     try {
-      await execute("ALTER TABLE staff_profiles ADD COLUMN invitation_expires_at DATETIME AFTER invitation_sent_at");
-    } catch {
-      // Column already exists or already up-to-date
-    }
-
-    const invoiceEnhancements = [
-      "ALTER TABLE invoices MODIFY COLUMN booking_id VARCHAR(64) NULL",
-      "ALTER TABLE invoices ADD COLUMN client_contact_id VARCHAR(64) NULL",
-      "ALTER TABLE invoices ADD COLUMN customer_name VARCHAR(255) NULL",
-      "ALTER TABLE invoices ADD COLUMN customer_email VARCHAR(255) NULL",
-      "ALTER TABLE invoices ADD COLUMN customer_phone VARCHAR(64) NULL",
-      "ALTER TABLE invoices ADD COLUMN invoice_date DATE NULL",
-      "ALTER TABLE invoices ADD COLUMN items_json JSON NULL",
-      "ALTER TABLE invoices ADD COLUMN subtotal_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
-      "ALTER TABLE invoices ADD COLUMN discount_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
-      "ALTER TABLE invoices ADD COLUMN tax_label VARCHAR(64) NULL",
-      "ALTER TABLE invoices ADD COLUMN tax_rate_percent DECIMAL(5, 2) NOT NULL DEFAULT 0.00",
-      "ALTER TABLE invoices ADD COLUMN tax_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
-      "ALTER TABLE invoices ADD COLUMN payment_status VARCHAR(32) NOT NULL DEFAULT 'unpaid'",
-      "ALTER TABLE invoices ADD COLUMN payment_method VARCHAR(64) NULL",
-      "ALTER TABLE invoices ADD COLUMN paid_at DATETIME NULL",
-      "ALTER TABLE invoices ADD COLUMN paid_by_staff VARCHAR(255) NULL",
-      "ALTER TABLE invoices ADD COLUMN notes TEXT NULL",
-      "ALTER TABLE invoices ADD COLUMN created_by_staff_id VARCHAR(64) NULL",
-      "ALTER TABLE invoices ADD COLUMN created_by_staff_name VARCHAR(255) NULL",
-      "ALTER TABLE invoices ADD COLUMN finalized_at DATETIME NULL",
-      "ALTER TABLE invoices ADD COLUMN finalized_by_staff_name VARCHAR(255) NULL",
-      "ALTER TABLE invoices ADD COLUMN customer_address TEXT NULL",
-      "ALTER TABLE invoices ADD COLUMN practitioner_name VARCHAR(255) NULL",
-      "ALTER TABLE invoices ADD COLUMN service_date VARCHAR(64) NULL",
-      "ALTER TABLE invoices ADD COLUMN due_date DATE NULL",
-      "ALTER TABLE invoices ADD COLUMN paid_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
-      "ALTER TABLE invoices ADD COLUMN pending_amount DECIMAL(10, 2) NULL",
-      "ALTER TABLE invoices ADD COLUMN payment_history_json JSON NULL",
-      "ALTER TABLE invoices ADD COLUMN draft_initial_payment_json JSON NULL",
-      "ALTER TABLE invoices ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
-    ];
-    for (const stmt of invoiceEnhancements) {
-      try {
-        await execute(stmt);
-      } catch {
-        // Column already exists
+      let createdCount = 0;
+      for (const statement of MYSQL_SCHEMA_STATEMENTS) {
+        await execute(statement);
+        createdCount++;
       }
-    }
+
+      const { query } = await import("./mysql");
+      const existingColsRows = await query<{ table_name: string; column_name: string }>(
+        `SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('staff_profiles', 'invoices')`
+      );
+      const existingCols = new Set(
+        existingColsRows.map((r) => `${String(r.table_name).toLowerCase()}.${String(r.column_name).toLowerCase()}`)
+      );
+
+      if (!existingCols.has("staff_profiles.invitation_expires_at")) {
+        await execute("ALTER TABLE staff_profiles ADD COLUMN invitation_expires_at DATETIME AFTER invitation_sent_at");
+      }
+
+      await execute("ALTER TABLE invoices MODIFY COLUMN booking_id VARCHAR(64) NULL");
+
+      const invoiceColumns: Array<[string, string]> = [
+        ["client_contact_id", "ALTER TABLE invoices ADD COLUMN client_contact_id VARCHAR(64) NULL"],
+        ["customer_name", "ALTER TABLE invoices ADD COLUMN customer_name VARCHAR(255) NULL"],
+        ["customer_email", "ALTER TABLE invoices ADD COLUMN customer_email VARCHAR(255) NULL"],
+        ["customer_phone", "ALTER TABLE invoices ADD COLUMN customer_phone VARCHAR(64) NULL"],
+        ["invoice_date", "ALTER TABLE invoices ADD COLUMN invoice_date DATE NULL"],
+        ["items_json", "ALTER TABLE invoices ADD COLUMN items_json JSON NULL"],
+        ["subtotal_amount", "ALTER TABLE invoices ADD COLUMN subtotal_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
+        ["discount_amount", "ALTER TABLE invoices ADD COLUMN discount_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
+        ["tax_label", "ALTER TABLE invoices ADD COLUMN tax_label VARCHAR(64) NULL"],
+        ["tax_rate_percent", "ALTER TABLE invoices ADD COLUMN tax_rate_percent DECIMAL(5, 2) NOT NULL DEFAULT 0.00"],
+        ["tax_amount", "ALTER TABLE invoices ADD COLUMN tax_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
+        ["payment_status", "ALTER TABLE invoices ADD COLUMN payment_status VARCHAR(32) NOT NULL DEFAULT 'unpaid'"],
+        ["payment_method", "ALTER TABLE invoices ADD COLUMN payment_method VARCHAR(64) NULL"],
+        ["paid_at", "ALTER TABLE invoices ADD COLUMN paid_at DATETIME NULL"],
+        ["paid_by_staff", "ALTER TABLE invoices ADD COLUMN paid_by_staff VARCHAR(255) NULL"],
+        ["notes", "ALTER TABLE invoices ADD COLUMN notes TEXT NULL"],
+        ["created_by_staff_id", "ALTER TABLE invoices ADD COLUMN created_by_staff_id VARCHAR(64) NULL"],
+        ["created_by_staff_name", "ALTER TABLE invoices ADD COLUMN created_by_staff_name VARCHAR(255) NULL"],
+        ["finalized_at", "ALTER TABLE invoices ADD COLUMN finalized_at DATETIME NULL"],
+        ["finalized_by_staff_name", "ALTER TABLE invoices ADD COLUMN finalized_by_staff_name VARCHAR(255) NULL"],
+        ["customer_address", "ALTER TABLE invoices ADD COLUMN customer_address TEXT NULL"],
+        ["practitioner_name", "ALTER TABLE invoices ADD COLUMN practitioner_name VARCHAR(255) NULL"],
+        ["service_date", "ALTER TABLE invoices ADD COLUMN service_date VARCHAR(64) NULL"],
+        ["due_date", "ALTER TABLE invoices ADD COLUMN due_date DATE NULL"],
+        ["paid_amount", "ALTER TABLE invoices ADD COLUMN paid_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
+        ["pending_amount", "ALTER TABLE invoices ADD COLUMN pending_amount DECIMAL(10, 2) NULL"],
+        ["payment_history_json", "ALTER TABLE invoices ADD COLUMN payment_history_json JSON NULL"],
+        ["draft_initial_payment_json", "ALTER TABLE invoices ADD COLUMN draft_initial_payment_json JSON NULL"],
+        ["updated_at", "ALTER TABLE invoices ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+      ];
+      for (const [colName, stmt] of invoiceColumns) {
+        if (!existingCols.has(`invoices.${colName}`)) {
+          await execute(stmt);
+        }
+      }
 
     // Safe, idempotent migration of obsolete public-facing CMS branding/contact/CTA values in MySQL
     try {
@@ -821,7 +831,11 @@ export async function initMySQLSchema(): Promise<{ success: boolean; tablesCreat
     schemaInitialized = true;
     return { success: true, tablesCreated: createdCount };
   } catch (err: any) {
+    schemaInitPromise = null;
     console.error("[MySQL Schema Init Failed]:", err.message);
     return { success: false, tablesCreated: 0, error: err.message };
   }
+  })();
+
+  return schemaInitPromise;
 }
