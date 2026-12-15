@@ -164,9 +164,25 @@ export interface PaymentTransaction {
 export interface InvoiceLineItem {
   id: string;
   description: string;
+  itemType?: 'consultation' | 'therapy' | 'package' | 'product' | 'custom';
+  sacHsnCode?: string;
   quantity: number;
   unitPriceINR: number;
+  discountINR?: number;
   totalINR: number;
+}
+
+export interface InvoicePaymentRecord {
+  id: string;
+  invoiceId: string;
+  amountINR: number;
+  paymentMethod: string;
+  paymentDate: string;
+  transactionReference?: string;
+  notes?: string;
+  recordedByStaffId?: string;
+  recordedByStaffName?: string;
+  createdAt: string;
 }
 
 export interface BillingSettings {
@@ -175,6 +191,21 @@ export interface BillingSettings {
   taxLabel: string;
   taxRatePercent: number;
   taxRegistrationId: string;
+  documentType?: 'invoice' | 'tax_invoice' | 'receipt';
+  clinicName?: string;
+  clinicAddress?: string;
+  clinicPhone?: string;
+  clinicEmail?: string;
+  clinicWebsite?: string;
+  bankAccountName?: string;
+  bankAccountNumber?: string;
+  bankName?: string;
+  bankIfscCode?: string;
+  upiId?: string;
+  paymentQrUrl?: string;
+  paymentTerms?: string;
+  authorizedSignatoryName?: string;
+  authorizedSignatureUrl?: string;
   updatedAt: string;
 }
 
@@ -187,7 +218,10 @@ export interface InvoiceRecord {
   customerEmail?: string;
   customerPhone?: string;
   customerAddress?: string;
+  practitionerName?: string;
+  serviceDate?: string;
   invoiceDate?: string;
+  dueDate?: string;
   items?: InvoiceLineItem[];
   subtotalAmount?: number;
   discountAmount?: number;
@@ -195,12 +229,15 @@ export interface InvoiceRecord {
   taxRatePercent?: number;
   taxAmount?: number;
   totalAmount: number;
+  paidAmount?: number;
+  pendingAmount?: number;
   currency: 'INR' | 'USD';
   status: 'draft' | 'issued' | 'paid' | 'pending' | 'cancelled';
-  paymentStatus?: 'unpaid' | 'paid' | 'refunded';
+  paymentStatus?: 'unpaid' | 'partial' | 'paid' | 'refunded';
   paymentMethod?: string;
   paidAt?: string;
   paidByStaff?: string;
+  paymentHistory?: InvoicePaymentRecord[];
   notes?: string;
   createdByStaffId?: string;
   createdByStaffName?: string;

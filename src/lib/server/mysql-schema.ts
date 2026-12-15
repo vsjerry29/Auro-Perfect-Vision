@@ -205,6 +205,22 @@ export const MYSQL_SCHEMA_STATEMENTS = [
     INDEX idx_invoices_number (invoice_number)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 
+  // 10b. INVOICE PAYMENTS (Installment & Partial Payment Ledger)
+  `CREATE TABLE IF NOT EXISTS invoice_payments (
+    id VARCHAR(64) PRIMARY KEY,
+    invoice_id VARCHAR(64) NOT NULL,
+    amount_inr DECIMAL(10, 2) NOT NULL,
+    payment_method VARCHAR(64) NOT NULL,
+    payment_date VARCHAR(32) NOT NULL,
+    transaction_reference VARCHAR(128),
+    notes TEXT,
+    recorded_by_staff_id VARCHAR(64),
+    recorded_by_staff_name VARCHAR(255),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_invoice_payments_invoice (invoice_id),
+    INDEX idx_invoice_payments_ref (transaction_reference)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
   // 11. BLOG POSTS (Journal & Articles)
   `CREATE TABLE IF NOT EXISTS blog_posts (
     id VARCHAR(64) PRIMARY KEY,

@@ -75,12 +75,16 @@ export async function POST(request: Request) {
         customerEmail: body.customerEmail,
         customerPhone: body.customerPhone,
         customerAddress: body.customerAddress,
+        practitionerName: body.practitionerName,
+        serviceDate: body.serviceDate,
         invoiceDate: body.invoiceDate,
+        dueDate: body.dueDate,
         items: body.items,
         discountAmount: body.discountAmount,
         applyConfiguredTax: body.applyConfiguredTax,
         notes: body.notes,
         finalize: Boolean(body.finalize),
+        initialPayment: body.initialPayment,
       },
       { userId: session.userId, email: session.email, fullName: session.fullName }
     );
@@ -155,7 +159,13 @@ export async function PUT(request: Request) {
     if (action === "record_payment") {
       const invoice = await recordEffectiveInvoicePayment(
         id,
-        body.paymentMethod,
+        {
+          paymentMethod: body.paymentMethod,
+          amountINR: body.amountINR,
+          paymentDate: body.paymentDate,
+          transactionReference: body.transactionReference,
+          notes: body.notes,
+        },
         { userId: session.userId, email: session.email, fullName: session.fullName }
       );
       return NextResponse.json({ success: true, invoice });

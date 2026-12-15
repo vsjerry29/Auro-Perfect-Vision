@@ -22,8 +22,63 @@ const DEFAULT_BILLING_SETTINGS: BillingSettings = {
   taxLabel: "Tax",
   taxRatePercent: 0,
   taxRegistrationId: "",
+  documentType: "invoice",
+  clinicName: "Auro Perfect Vision (APV)",
+  clinicAddress: "Tresor Nursing Home, 9, St Louis Street, White Town, Puducherry – 605001, India",
+  clinicPhone: "+91 94897 63451",
+  clinicEmail: "auroperfectvision@gmail.com",
+  clinicWebsite: "auroperfectvision.com",
+  paymentTerms: "Payment due upon receipt unless otherwise agreed.",
   updatedAt: new Date().toISOString(),
 };
+
+export function numberToIndianWords(amount: number): string {
+  const safe = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100);
+  const rupees = Math.floor(safe);
+  const paise = Math.round((safe - rupees) * 100);
+
+  const ones = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen",
+  ];
+  const tens = [
+    "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety",
+  ];
+
+  const twoDigits = (n: number): string => {
+    if (n === 0) return "";
+    if (n < 20) return ones[n];
+    return `${tens[Math.floor(n / 10)]}${n % 10 ? " " + ones[n % 10] : ""}`.trim();
+  };
+
+  const threeDigits = (n: number): string => {
+    if (n === 0) return "";
+    const h = Math.floor(n / 100);
+    const rem = n % 100;
+    return `${h ? ones[h] + " Hundred" : ""}${h && rem ? " " : ""}${twoDigits(rem)}`.trim();
+  };
+
+  const convertInt = (n: number): string => {
+    if (n === 0) return "Zero";
+    const crore = Math.floor(n / 10000000);
+    const lakh = Math.floor((n % 10000000) / 100000);
+    const thousand = Math.floor((n % 100000) / 1000);
+    const rest = n % 1000;
+    const parts: string[] = [];
+    if (crore) parts.push(`${convertInt(crore)} Crore`);
+    if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+    if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+    if (rest) parts.push(threeDigits(rest));
+    return parts.join(" ").trim();
+  };
+
+  const rupeeWords = `${convertInt(rupees)} ${rupees === 1 ? "Rupee" : "Rupees"}`;
+  if (paise > 0) {
+    return `${rupeeWords} and ${twoDigits(paise)} Paise Only`;
+  }
+  return `${rupeeWords} Only`;
+}
 
 function isBookingPaid(b: Booking): boolean {
   return b.paymentStatus === "paid";
@@ -51,14 +106,31 @@ export function normalizeInvoiceLineItems(items: unknown): InvoiceLineItem[] {
       throw new Error("Line item unit price (INR) must be a valid non-negative number.");
     }
     const roundedQty = Math.round(quantity * 100) / 100;
-    const roundedUnitPrice = Math.round(unitPriceINR);
-    const totalINR = Math.round(roundedQty * roundedUnitPrice);
+    const roundedUnitPrice = Math.round(unitPriceINR * 100) / 100;
+    const gross = Math.round(roundedQty * roundedUnitPrice * 100) / 100;
+    const rawItemDiscount = Number(item.discountINR ?? item.discountAmount ?? 0);
+    const discountINR = Number.isFinite(rawItemDiscount)
+      ? Math.max(0, Math.min(gross, Math.round(rawItemDiscount * 100) / 100))
+      : 0;
+    const totalINR = Math.round((gross - discountINR) * 100) / 100;
+    const itemType =
+      item.itemType === "consultation" ||
+      item.itemType === "therapy" ||
+      item.itemType === "package" ||
+      item.itemType === "product" ||
+      item.itemType === "custom"
+        ? item.itemType
+        : undefined;
+    const sacHsnCode = typeof item.sacHsnCode === "string" ? item.sacHsnCode.trim().slice(0, 32) : undefined;
 
     normalized.push({
       id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : `item-${crypto.randomUUID().slice(0, 8)}`,
       description,
+      ...(itemType ? { itemType } : {}),
+      ...(sacHsnCode ? { sacHsnCode } : {}),
       quantity: roundedQty,
       unitPriceINR: roundedUnitPrice,
+      ...(discountINR > 0 ? { discountINR } : {}),
       totalINR,
     });
   }
@@ -81,15 +153,15 @@ export function computeInvoiceTotals(
   taxAmount: number;
   totalAmount: number;
 } {
-  const subtotalAmount = items.reduce((sum, item) => sum + item.totalINR, 0);
-  const discountAmount = Math.max(0, Math.min(subtotalAmount, Math.round(Number(rawDiscount) || 0)));
-  const taxableAmount = Math.max(0, subtotalAmount - discountAmount);
+  const subtotalAmount = Math.round(items.reduce((sum, item) => sum + item.totalINR, 0) * 100) / 100;
+  const discountAmount = Math.max(0, Math.min(subtotalAmount, Math.round((Number(rawDiscount) || 0) * 100) / 100));
+  const taxableAmount = Math.max(0, Math.round((subtotalAmount - discountAmount) * 100) / 100);
   const taxRatePercent =
     taxEnabled && Number.isFinite(rawTaxRatePercent) && rawTaxRatePercent > 0 && rawTaxRatePercent <= 100
       ? Math.round(rawTaxRatePercent * 100) / 100
       : 0;
-  const taxAmount = taxRatePercent > 0 ? Math.round((taxableAmount * taxRatePercent) / 100) : 0;
-  const totalAmount = taxableAmount + taxAmount;
+  const taxAmount = taxRatePercent > 0 ? Math.round(((taxableAmount * taxRatePercent) / 100) * 100) / 100 : 0;
+  const totalAmount = Math.round((taxableAmount + taxAmount) * 100) / 100;
 
   return {
     subtotalAmount,
@@ -151,12 +223,35 @@ export async function saveEffectiveBillingSettings(
   const taxRatePercent = taxEnabled
     ? Math.max(0, Math.min(100, Math.round((Number(input.taxRatePercent) || 0) * 100) / 100))
     : 0;
+  const trimOpt = (val: unknown, max = 255): string | undefined => {
+    if (typeof val !== "string") return undefined;
+    const t = val.trim();
+    return t ? t.slice(0, max) : undefined;
+  };
   const next: BillingSettings = {
     id: "default",
     taxEnabled,
     taxLabel: (typeof input.taxLabel === "string" && input.taxLabel.trim()) ? input.taxLabel.trim().slice(0, 40) : (current.taxLabel || "Tax"),
     taxRatePercent,
     taxRegistrationId: typeof input.taxRegistrationId === "string" ? input.taxRegistrationId.trim().slice(0, 64) : (current.taxRegistrationId || ""),
+    documentType:
+      input.documentType === "tax_invoice" || input.documentType === "receipt" || input.documentType === "invoice"
+        ? input.documentType
+        : (current.documentType || "invoice"),
+    clinicName: trimOpt(input.clinicName, 120) ?? current.clinicName,
+    clinicAddress: trimOpt(input.clinicAddress, 300) ?? current.clinicAddress,
+    clinicPhone: trimOpt(input.clinicPhone, 40) ?? current.clinicPhone,
+    clinicEmail: trimOpt(input.clinicEmail, 120) ?? current.clinicEmail,
+    clinicWebsite: trimOpt(input.clinicWebsite, 120) ?? current.clinicWebsite,
+    bankAccountName: trimOpt(input.bankAccountName, 120) ?? (input.bankAccountName === "" ? undefined : current.bankAccountName),
+    bankAccountNumber: trimOpt(input.bankAccountNumber, 64) ?? (input.bankAccountNumber === "" ? undefined : current.bankAccountNumber),
+    bankName: trimOpt(input.bankName, 120) ?? (input.bankName === "" ? undefined : current.bankName),
+    bankIfscCode: trimOpt(input.bankIfscCode, 32) ?? (input.bankIfscCode === "" ? undefined : current.bankIfscCode),
+    upiId: trimOpt(input.upiId, 120) ?? (input.upiId === "" ? undefined : current.upiId),
+    paymentQrUrl: trimOpt(input.paymentQrUrl, 500) ?? (input.paymentQrUrl === "" ? undefined : current.paymentQrUrl),
+    paymentTerms: trimOpt(input.paymentTerms, 500) ?? (input.paymentTerms === "" ? undefined : current.paymentTerms),
+    authorizedSignatoryName: trimOpt(input.authorizedSignatoryName, 120) ?? (input.authorizedSignatoryName === "" ? undefined : current.authorizedSignatoryName),
+    authorizedSignatureUrl: trimOpt(input.authorizedSignatureUrl, 500) ?? (input.authorizedSignatureUrl === "" ? undefined : current.authorizedSignatureUrl),
     updatedAt: new Date().toISOString(),
   };
 
@@ -264,12 +359,22 @@ export interface ManualInvoiceInput {
   customerEmail?: string;
   customerPhone?: string;
   customerAddress?: string;
+  practitionerName?: string;
+  serviceDate?: string;
   invoiceDate?: string;
+  dueDate?: string;
   items: unknown;
   discountAmount?: number;
   applyConfiguredTax?: boolean;
   notes?: string;
   finalize?: boolean;
+  initialPayment?: {
+    amountINR?: number;
+    paymentMethod?: string;
+    paymentDate?: string;
+    transactionReference?: string;
+    notes?: string;
+  };
 }
 
 export async function createEffectiveManualInvoice(
@@ -310,17 +415,78 @@ export async function createEffectiveManualInvoice(
     typeof input.invoiceDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.invoiceDate.trim())
       ? input.invoiceDate.trim()
       : now.slice(0, 10);
+  const dueDate =
+    typeof input.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate.trim())
+      ? input.dueDate.trim()
+      : undefined;
   const isFinalized = Boolean(input.finalize);
 
+  let paidAmount = 0;
+  let pendingAmount = totals.totalAmount;
+  let paymentStatus: "unpaid" | "partial" | "paid" = "unpaid";
+  let status: "draft" | "issued" | "paid" = isFinalized ? "issued" : "draft";
+  let paymentMethod: string | undefined;
+  let paidAt: string | undefined;
+  let paidByStaff: string | undefined;
+  const paymentHistory: NonNullable<InvoiceRecord["paymentHistory"]> = [];
+
+  const rawInitialAmount = Number(input.initialPayment?.amountINR || 0);
+  if (isFinalized && rawInitialAmount > 0) {
+    const roundedInitial = Math.round(rawInitialAmount * 100) / 100;
+    if (roundedInitial > totals.totalAmount) {
+      throw new Error("Initial payment amount cannot exceed the invoice total.");
+    }
+    const method = (input.initialPayment?.paymentMethod || "cash").trim();
+    const allowedMethods = new Set(["cash", "upi", "card", "bank_transfer", "offline", "razorpay"]);
+    if (!allowedMethods.has(method)) {
+      throw new Error("Invalid payment method.");
+    }
+    const pDate =
+      typeof input.initialPayment?.paymentDate === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(input.initialPayment.paymentDate.trim())
+        ? input.initialPayment.paymentDate.trim()
+        : invoiceDate;
+
+    paidAmount = roundedInitial;
+    pendingAmount = Math.max(0, Math.round((totals.totalAmount - paidAmount) * 100) / 100);
+    paymentStatus = pendingAmount <= 0 ? "paid" : "partial";
+    if (paymentStatus === "paid") {
+      status = "paid";
+    }
+    paymentMethod = method;
+    paidAt = now;
+    paidByStaff = staff.fullName;
+    paymentHistory.push({
+      id: `pay-${crypto.randomUUID().slice(0, 12)}`,
+      invoiceId: "",
+      amountINR: paidAmount,
+      paymentMethod: method,
+      paymentDate: pDate,
+      transactionReference: input.initialPayment?.transactionReference?.trim() || undefined,
+      notes: input.initialPayment?.notes?.trim() || undefined,
+      recordedByStaffId: staff.userId,
+      recordedByStaffName: staff.fullName,
+      createdAt: now,
+    });
+  }
+
+  const invId = `inv-${crypto.randomUUID().slice(0, 12)}`;
+  for (const p of paymentHistory) {
+    p.invoiceId = invId;
+  }
+
   const record: InvoiceRecord = {
-    id: `inv-${crypto.randomUUID().slice(0, 12)}`,
+    id: invId,
     invoiceNumber,
     clientContactId: input.clientContactId?.trim() || undefined,
     customerName,
     customerEmail: input.customerEmail?.trim() || undefined,
     customerPhone: input.customerPhone?.trim() || undefined,
     customerAddress: input.customerAddress?.trim() || undefined,
+    practitionerName: input.practitionerName?.trim() || undefined,
+    serviceDate: input.serviceDate?.trim() || undefined,
     invoiceDate,
+    dueDate,
     items,
     subtotalAmount: totals.subtotalAmount,
     discountAmount: totals.discountAmount,
@@ -328,9 +494,15 @@ export async function createEffectiveManualInvoice(
     taxRatePercent: totals.taxRatePercent,
     taxAmount: totals.taxAmount,
     totalAmount: totals.totalAmount,
+    paidAmount,
+    pendingAmount,
     currency: "INR",
-    status: isFinalized ? "issued" : "draft",
-    paymentStatus: "unpaid",
+    status,
+    paymentStatus,
+    paymentMethod,
+    paidAt,
+    paidByStaff,
+    paymentHistory,
     notes: input.notes?.trim() || undefined,
     issuedAt: now,
     finalizedAt: isFinalized ? now : undefined,
@@ -477,9 +649,17 @@ export async function finalizeEffectiveInvoice(
   return updated;
 }
 
+export interface RecordInvoicePaymentInput {
+  paymentMethod: string;
+  amountINR?: number;
+  paymentDate?: string;
+  transactionReference?: string;
+  notes?: string;
+}
+
 export async function recordEffectiveInvoicePayment(
   id: string,
-  paymentMethod: string,
+  paymentInput: string | RecordInvoicePaymentInput,
   staff: { userId: string; email?: string; fullName: string }
 ): Promise<InvoiceRecord> {
   const existing = await getEffectiveInvoiceByIdOrNumber(id);
@@ -493,20 +673,75 @@ export async function recordEffectiveInvoicePayment(
     throw new Error("INVOICE_ALREADY_PAID: Payment has already been recorded for this invoice.");
   }
 
-  const method = (paymentMethod || "").trim();
+  const normalizedInput: RecordInvoicePaymentInput =
+    typeof paymentInput === "string" ? { paymentMethod: paymentInput } : paymentInput;
+
+  const method = (normalizedInput.paymentMethod || "").trim();
   const allowedMethods = new Set(["cash", "upi", "card", "bank_transfer", "offline", "razorpay"]);
   if (!allowedMethods.has(method)) {
     throw new Error("Invalid payment method.");
   }
 
+  const currentPaid = Math.round((existing.paidAmount ?? 0) * 100) / 100;
+  const currentPending = Math.max(
+    0,
+    Math.round(((existing.pendingAmount ?? (existing.totalAmount - currentPaid))) * 100) / 100
+  );
+  if (currentPending <= 0) {
+    throw new Error("INVOICE_ALREADY_PAID: Payment has already been recorded for this invoice.");
+  }
+
+  const requestedAmount =
+    normalizedInput.amountINR !== undefined && normalizedInput.amountINR !== null
+      ? Math.round(Number(normalizedInput.amountINR) * 100) / 100
+      : currentPending;
+
+  if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+    throw new Error("Payment amount must be greater than zero.");
+  }
+  if (requestedAmount > currentPending) {
+    throw new Error(`Payment amount (₹${requestedAmount}) cannot exceed pending balance (₹${currentPending}).`);
+  }
+
+  const txRef = normalizedInput.transactionReference?.trim() || undefined;
+  const existingHistory = Array.isArray(existing.paymentHistory) ? [...existing.paymentHistory] : [];
+  if (txRef && existingHistory.some((p) => p.transactionReference?.toLowerCase() === txRef.toLowerCase())) {
+    throw new Error(`DUPLICATE_PAYMENT: Transaction reference "${txRef}" is already recorded on this invoice.`);
+  }
+
   const now = new Date().toISOString();
+  const paymentDate =
+    typeof normalizedInput.paymentDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(normalizedInput.paymentDate.trim())
+      ? normalizedInput.paymentDate.trim()
+      : now.slice(0, 10);
+
+  const newPaidAmount = Math.round((currentPaid + requestedAmount) * 100) / 100;
+  const newPendingAmount = Math.max(0, Math.round((existing.totalAmount - newPaidAmount) * 100) / 100);
+  const isFullyPaid = newPendingAmount <= 0;
+
+  existingHistory.push({
+    id: `pay-${crypto.randomUUID().slice(0, 12)}`,
+    invoiceId: existing.id,
+    amountINR: requestedAmount,
+    paymentMethod: method,
+    paymentDate,
+    transactionReference: txRef,
+    notes: normalizedInput.notes?.trim() || undefined,
+    recordedByStaffId: staff.userId,
+    recordedByStaffName: staff.fullName,
+    createdAt: now,
+  });
+
   const updated: InvoiceRecord = {
     ...existing,
-    status: "paid",
-    paymentStatus: "paid",
+    status: isFullyPaid ? "paid" : "issued",
+    paymentStatus: isFullyPaid ? "paid" : "partial",
+    paidAmount: newPaidAmount,
+    pendingAmount: newPendingAmount,
     paymentMethod: method,
-    paidAt: now,
+    paidAt: isFullyPaid ? now : existing.paidAt,
     paidByStaff: staff.fullName,
+    paymentHistory: existingHistory,
   };
 
   if (isMySQLConfigured()) {
@@ -525,7 +760,9 @@ export async function recordEffectiveInvoicePayment(
     action: "INVOICE_PAYMENT_RECORDED",
     entityType: "Invoice",
     entityId: updated.id,
-    details: { message: `Recorded ${method.toUpperCase()} payment for invoice ${updated.invoiceNumber} (₹${updated.totalAmount})` },
+    details: {
+      message: `Recorded ${method.toUpperCase()} payment of ₹${requestedAmount} for invoice ${updated.invoiceNumber} (Paid: ₹${newPaidAmount}, Pending: ₹${newPendingAmount})`,
+    },
   });
 
   return updated;

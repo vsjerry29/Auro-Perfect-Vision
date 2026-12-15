@@ -71,6 +71,9 @@ export default function AdminInvoicesPage() {
   // Record Payment modal
   const [paymentModalInvoice, setPaymentModalInvoice] = useState<InvoiceRecord | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("upi");
+  const [paymentAmountInput, setPaymentAmountInput] = useState<string>("");
+  const [paymentDateInput, setPaymentDateInput] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [paymentRefInput, setPaymentRefInput] = useState<string>("");
   const [recordingPayment, setRecordingPayment] = useState(false);
 
   // Tax Settings modal
@@ -293,6 +296,7 @@ export default function AdminInvoicesPage() {
     if (!paymentModalInvoice) return;
     setRecordingPayment(true);
     try {
+      const parsedAmount = paymentAmountInput.trim() ? Number(paymentAmountInput) : undefined;
       const res = await fetch("/api/admin/invoices", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -300,6 +304,9 @@ export default function AdminInvoicesPage() {
           action: "record_payment",
           id: paymentModalInvoice.id,
           paymentMethod,
+          ...(parsedAmount !== undefined ? { amountINR: parsedAmount } : {}),
+          paymentDate: paymentDateInput,
+          transactionReference: paymentRefInput.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -309,6 +316,8 @@ export default function AdminInvoicesPage() {
       }
       showToast(`Payment recorded for ${paymentModalInvoice.invoiceNumber}.`);
       setPaymentModalInvoice(null);
+      setPaymentAmountInput("");
+      setPaymentRefInput("");
       await fetchInvoices();
     } catch {
       alert("Network error recording payment.");
@@ -848,25 +857,76 @@ export default function AdminInvoicesPage() {
             <h3 className="text-base font-bold text-ink">
               Record Payment — {paymentModalInvoice.invoiceNumber}
             </h3>
-            <p className="text-xs text-ink-muted">
-              Confirm receipt of{" "}
-              <strong className="text-ink">
-                {formatCurrency(paymentModalInvoice.totalAmount, "INR")}
-              </strong>{" "}
-              from {paymentModalInvoice.customerName}.
-            </p>
-            <div className="text-xs">
-              <label className="block font-semibold text-ink mb-1">Payment Method</label>
-              <select
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-brand-gray"
-              >
-                <option value="upi">UPI</option>
-                <option value="cash">Cash</option>
-                <option value="card">Card</option>
-                <option value="bank_transfer">Bank Transfer</option>
-              </select>
+            <div className="text-xs text-ink-muted space-y-1 bg-canvas-light p-3 rounded-xl border border-brand-gray">
+              <div className="flex justify-between">
+                <span>Invoice Total:</span>
+                <strong className="text-ink">{formatCurrency(paymentModalInvoice.totalAmount, "INR")}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Already Paid:</span>
+                <strong className="text-emerald-700">{formatCurrency(paymentModalInvoice.paidAmount ?? 0, "INR")}</strong>
+              </div>
+              <div className="flex justify-between border-t border-brand-gray pt-1">
+                <span>Pending Balance:</span>
+                <strong className="text-amber-700">
+                  {formatCurrency(
+                    paymentModalInvoice.pendingAmount ??
+                      Math.max(0, paymentModalInvoice.totalAmount - (paymentModalInvoice.paidAmount ?? 0)),
+                    "INR"
+                  )}
+                </strong>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-ink mb-1">Amount Received (₹)</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  placeholder={String(
+                    paymentModalInvoice.pendingAmount ??
+                      Math.max(0, paymentModalInvoice.totalAmount - (paymentModalInvoice.paidAmount ?? 0))
+                  )}
+                  value={paymentAmountInput}
+                  onChange={(e) => setPaymentAmountInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-brand-gray"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-ink mb-1">Payment Date</label>
+                <input
+                  type="date"
+                  value={paymentDateInput}
+                  onChange={(e) => setPaymentDateInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-brand-gray"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-ink mb-1">Payment Method</label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-brand-gray"
+                >
+                  <option value="upi">UPI</option>
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="bank_transfer">Bank Transfer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-ink mb-1">Transaction Ref (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="UTR / Receipt #"
+                  value={paymentRefInput}
+                  onChange={(e) => setPaymentRefInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-brand-gray"
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
