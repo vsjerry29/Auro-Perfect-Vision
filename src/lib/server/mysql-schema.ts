@@ -639,6 +639,21 @@ export const MYSQL_SCHEMA_STATEMENTS = [
     INDEX idx_admin_trash_active (restored_at, permanently_deleted_at, expires_at),
     INDEX idx_admin_trash_entity (entity_type, entity_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
+  // 34. PERSISTENT RATE LIMITS (Anti-bot / Anti-flooding)
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    rate_key VARCHAR(191) PRIMARY KEY,
+    hit_count INT NOT NULL DEFAULT 1,
+    reset_at DATETIME NOT NULL,
+    INDEX idx_rate_limits_reset (reset_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
+  // 35. TURNSTILE REPLAY PROTECTION
+  `CREATE TABLE IF NOT EXISTS turnstile_used_tokens (
+    token_hash VARCHAR(64) PRIMARY KEY,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_turnstile_created (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 ];
 
 let schemaInitialized = false;

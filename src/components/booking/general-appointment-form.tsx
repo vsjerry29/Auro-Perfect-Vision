@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { CheckCircle2, AlertCircle, Send, RefreshCw } from "lucide-react";
+import { TurnstileWidget } from "@/components/security/turnstile-widget";
 
 const VISIT_PURPOSES = [
   "General Eye Check-up",
@@ -25,6 +26,8 @@ export function GeneralAppointmentForm() {
   const [preferredTime, setPreferredTime] = useState("");
   const [message, setMessage] = useState("");
   const [websiteHp, setWebsiteHp] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +49,10 @@ export function GeneralAppointmentForm() {
       setError("Please enter a valid email address.");
       return;
     }
+    if (!turnstileToken) {
+      setError("Please complete the security verification check before submitting.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -62,6 +69,7 @@ export function GeneralAppointmentForm() {
           preferredTime: preferredTime || undefined,
           message: message.trim() || undefined,
           website_url_hp: websiteHp,
+          turnstileToken,
         }),
       });
 
@@ -75,6 +83,8 @@ export function GeneralAppointmentForm() {
       setSubmittedRef(data.reference);
     } catch (err: any) {
       setError(err?.message || "Unable to submit your request right now. Please try again.");
+      setTurnstileToken("");
+      setTurnstileResetSignal((n) => n + 1);
     } finally {
       setIsSubmitting(false);
     }
@@ -310,6 +320,15 @@ export function GeneralAppointmentForm() {
             className="w-full px-4 py-3 rounded-2xl border border-brand-gray bg-[#FAF9FC] focus:bg-white text-sm font-inter text-brand-charcoal focus:outline-none focus:ring-2 focus:ring-brand-purple/40 focus:border-brand-purple transition-all"
           />
         </div>
+      </div>
+
+      <div className="pt-2">
+        <TurnstileWidget
+          action="general_appointment"
+          onVerify={setTurnstileToken}
+          onExpire={() => setTurnstileToken("")}
+          resetSignal={turnstileResetSignal}
+        />
       </div>
 
       <div className="pt-2">

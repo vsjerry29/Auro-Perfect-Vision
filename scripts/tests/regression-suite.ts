@@ -1087,7 +1087,7 @@ async function runRegressionSuite() {
     const draftRef = `APV-TC-${Date.now().toString().slice(-6)}`;
 
     // Attempt payment/status spoofing + tampered amount from unauthenticated caller
-    const createReq = () =>
+    const createReq = (tok = `TEST_VALID_service_booking_${Date.now()}_${Math.random()}`) =>
       new Request("http://localhost/api/public/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1114,6 +1114,7 @@ async function runRegressionSuite() {
             primary_eye_concern: "Screen Strain & Heavy Ocular Fatigue",
             daily_screen_hours: "7 to 10 hours",
           },
+          turnstileToken: tok,
         }),
       });
 
@@ -1156,6 +1157,7 @@ async function runRegressionSuite() {
             client_age: "40",
             primary_eye_concern: "Screen Strain & Digital Fatigue",
           },
+          turnstileToken: `TEST_VALID_service_booking_conflict_${Date.now()}`,
         }),
       })
     );
@@ -1263,6 +1265,7 @@ async function runRegressionSuite() {
           preferredDate: "2026-12-18",
           preferredTime: "Morning (10:30 AM – 1:30 PM)",
           message: "Annual routine check-up requested.",
+          turnstileToken: "TEST_VALID_general_appointment",
         }),
       })
     );
@@ -1911,6 +1914,121 @@ async function runRegressionSuite() {
       ]
     );
     assert.strictEqual(leaveConflict.length, 1, "Booking on a leave exception date must be flagged");
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log("\nSECTION 13: ANTI-BOT TURNSTILE, RATE LIMITING & DATA EXPOSURE PROTECTION");
+  // ───────────────────────────────────────────────────────────────────────────
+
+  const { verifyTurnstileToken } = require("../../src/lib/server/turnstile");
+  const { checkAndConsumeRateLimit, getVerifiedClientIp } = require("../../src/lib/server/rate-limit");
+  const { getAllPatients } = require("../../src/lib/server/emr");
+
+  await test("Turnstile verification rejects missing, forged, replayed, wrong-action, wrong-hostname, and outage tokens", async () => {
+    const missing = await verifyTurnstileToken({ token: "", expectedAction: "contact" });
+    assert.strictEqual(missing.valid, false);
+    assert.strictEqual(missing.code, "MISSING_TOKEN");
+
+    const forged = await verifyTurnstileToken({ token: "forged-bot-token", expectedAction: "contact" });
+    assert.strictEqual(forged.valid, false);
+    assert.strictEqual(forged.code, "INVALID_TOKEN");
+
+    const wrongAction = await verifyTurnstileToken({
+      token: `TEST_VALID_service_booking_action_mismatch_${Date.now()}`,
+      expectedAction: "contact",
+    });
+    assert.strictEqual(wrongAction.valid, false);
+    assert.strictEqual(wrongAction.code, "ACTION_MISMATCH");
+
+    const wrongHost = await verifyTurnstileToken({
+      token: "TEST_WRONG_HOSTNAME",
+      expectedAction: "contact",
+    });
+    assert.strictEqual(wrongHost.valid, false);
+    assert.strictEqual(wrongHost.code, "HOSTNAME_MISMATCH");
+
+    const outage = await verifyTurnstileToken({
+      token: "TEST_OUTAGE",
+      expectedAction: "contact",
+    });
+    assert.strictEqual(outage.valid, false);
+    assert.strictEqual(outage.code, "VERIFICATION_UNAVAILABLE");
+
+    // Valid token succeeds once, then replay is rejected
+    const ok = await verifyTurnstileToken({
+      token: "TEST_VALID_contact",
+      expectedAction: "contact",
+    });
+    assert.strictEqual(ok.valid, true);
+
+    const replay = await verifyTurnstileToken({
+      token: "TEST_VALID_contact",
+      expectedAction: "contact",
+    });
+    assert.strictEqual(replay.valid, false);
+    assert.strictEqual(replay.code, "REPLAYED_TOKEN");
+  });
+
+  await test("Rejected spam booking creates zero DB/EMR/notification side effects, and GET /api/public/bookings scopes PII", async () => {
+    const patientsBefore = (await getAllPatients()).length;
+    const spamRef = `APV-SPAM-${Date.now()}`;
+
+    const spamRes = await postPublicBookingHandler(
+      new Request("http://localhost/api/public/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingReference: spamRef,
+          offeringId: "off-1",
+          therapistId: "therapist-1",
+          date: "2026-12-22",
+          timeSlot: "10:30 AM - 11:30 AM",
+          clientName: "Bot User",
+          clientEmail: "bot@spam.example",
+          clientPhone: "+91 9999900000",
+          turnstileToken: "forged-token",
+        }),
+      })
+    );
+    assert.strictEqual(spamRes.status, 400);
+
+    const lookupSpam = await getPublicBookingHandler(
+      new Request(`http://localhost/api/public/bookings?reference=${spamRef}`)
+    );
+    assert.strictEqual(lookupSpam.status, 404, "Rejected spam must not persist booking");
+    assert.strictEqual((await getAllPatients()).length, patientsBefore, "Rejected spam must not create EMR patient");
+
+    // Public GET without token hides PII/intake/financials
+    const allBks = (await getAllBookings());
+    const anyBk = allBks[0];
+    if (anyBk) {
+      const unauthGet = await getPublicBookingHandler(
+        new Request(`http://localhost/api/public/bookings?reference=${anyBk.bookingReference}`)
+      );
+      assert.strictEqual(unauthGet.status, 200);
+      const body = await unauthGet.json();
+      assert.strictEqual(body.scopedPublicSummary, true);
+      assert.strictEqual(body.booking.clientEmail, undefined, "Public GET without token must not expose email");
+      assert.strictEqual(body.booking.intakeAnswers, undefined, "Public GET without token must not expose intakeAnswers");
+    }
+  });
+
+  await test("Rate limiting and IP spoofing resistance enforce thresholds cleanly", async () => {
+    const spoofReq = new Request("http://localhost/api/public/contact", {
+      headers: {
+        "x-forwarded-for": "1.2.3.4, 203.0.113.9",
+        "x-real-ip": "198.51.100.5",
+      },
+    });
+    assert.strictEqual(getVerifiedClientIp(spoofReq), "198.51.100.5");
+
+    const key = `test:rl:${Date.now()}`;
+    const r1 = await checkAndConsumeRateLimit({ key, maxAttempts: 2, windowSeconds: 60 });
+    const r2 = await checkAndConsumeRateLimit({ key, maxAttempts: 2, windowSeconds: 60 });
+    const r3 = await checkAndConsumeRateLimit({ key, maxAttempts: 2, windowSeconds: 60 });
+    assert.strictEqual(r1.allowed, true);
+    assert.strictEqual(r2.allowed, true);
+    assert.strictEqual(r3.allowed, false);
   });
 
   console.log("\n========================================================");

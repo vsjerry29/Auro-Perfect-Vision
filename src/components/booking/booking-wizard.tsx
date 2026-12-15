@@ -10,6 +10,7 @@ import { SlotPicker } from "./slot-picker";
 import { DynamicIntakeForm } from "./dynamic-intake-form";
 import { OrderSummary } from "./order-summary";
 import { ConfirmationView } from "./confirmation-view";
+import { TurnstileWidget } from "@/components/security/turnstile-widget";
 import {
   ArrowLeft,
   ArrowRight,
@@ -103,6 +104,8 @@ export function BookingWizard({
 
   // Wizard Step: 1, 2, 3, 4
   const [currentStep, setCurrentStep] = useState<number>(1);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   // Step 1 State: Practitioner & Date/Slot
   const [selectedTherapistId, setSelectedTherapistId] = useState<string>(() => {
@@ -281,6 +284,10 @@ export function BookingWizard({
       setSubmitError("Missing therapy, practitioner, date, or time slot selection.");
       return;
     }
+    if (!turnstileToken) {
+      setSubmitError("Please complete the security verification check before submitting.");
+      return;
+    }
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -322,6 +329,8 @@ export function BookingWizard({
         currency,
         paymentMethod,
         intakeAnswers,
+        turnstileToken,
+        website_url_hp: "",
       });
 
       draftIdentityRef.current = null;
@@ -332,6 +341,8 @@ export function BookingWizard({
       setSubmitError(
         err?.message || "Unable to complete booking request. Please try again."
       );
+      setTurnstileToken("");
+      setTurnstileResetSignal((n) => n + 1);
     } finally {
       setIsSubmitting(false);
     }
@@ -575,6 +586,15 @@ export function BookingWizard({
             errors={formErrors}
           />
 
+          <div className="pt-2">
+            <TurnstileWidget
+              action="service_booking"
+              onVerify={setTurnstileToken}
+              onExpire={() => setTurnstileToken("")}
+              resetSignal={turnstileResetSignal}
+            />
+          </div>
+
           <div className="flex justify-between items-center pt-4 border-t border-brand-gray/80">
             <button
               type="button"
@@ -637,6 +657,15 @@ export function BookingWizard({
               </div>
             </div>
           )}
+
+          <div className="pt-2">
+            <TurnstileWidget
+              action="service_booking"
+              onVerify={setTurnstileToken}
+              onExpire={() => setTurnstileToken("")}
+              resetSignal={turnstileResetSignal}
+            />
+          </div>
 
           <div className="flex justify-between items-center pt-4 border-t border-brand-gray/80">
             <button

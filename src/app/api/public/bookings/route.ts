@@ -27,6 +27,16 @@ import {
 import { generateBookingReference } from "@/lib/utils";
 import { generateCandidateSlotsForDay } from "@/lib/utils/schedule-slots";
 import { sendClinicWhatsAppNotification, WhatsAppDispatchResult } from "@/lib/server/whatsapp";
+import { verifyTurnstileToken } from "@/lib/server/turnstile";
+import {
+  checkAndConsumeRateLimit,
+  getVerifiedClientIp,
+  isRequestTooLarge,
+} from "@/lib/server/rate-limit";
+import {
+  createBookingTrackingToken,
+  verifyBookingTrackingToken,
+} from "@/lib/server/booking-token";
 import { Booking } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -55,6 +65,29 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });
     }
 
+    const token = searchParams.get("token");
+    const staffSession = await getCurrentStaffSession().catch(() => null);
+    const hasScopedAccess =
+      Boolean(staffSession) || verifyBookingTrackingToken(booking.bookingReference, token);
+
+    if (!hasScopedAccess) {
+      return NextResponse.json({
+        booking: {
+          id: booking.id,
+          bookingReference: booking.bookingReference,
+          offeringTitle: booking.offeringTitle,
+          therapistName: booking.therapistName,
+          date: booking.date,
+          timeSlot: booking.timeSlot,
+          status: booking.status,
+          paymentStatus: booking.paymentStatus,
+          seatsBooked: booking.seatsBooked,
+          createdAt: booking.createdAt,
+        },
+        scopedPublicSummary: true,
+      });
+    }
+
     return NextResponse.json({ booking });
   } catch (err: any) {
     console.error("[Public Booking Query Error]:", err);
@@ -67,6 +100,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    if (isRequestTooLarge(request, 65536)) {
+      return NextResponse.json({ error: "Request payload too large." }, { status: 413 });
+    }
+
     let rawBody: Record<string, any>;
     try {
       rawBody = await request.json();
@@ -82,6 +119,69 @@ export async function POST(request: Request) {
     const isStaffAdmin = Boolean(
       staffSession && (staffSession.role === "admin" || staffSession.role === "super_admin")
     );
+
+    // Public (non-staff) submissions must pass honeypot, Turnstile, and rate limits BEFORE any DB/notification side effects
+    if (!isStaffAdmin) {
+      if (rawBody.website_url_hp && String(rawBody.website_url_hp).trim().length > 0) {
+        return NextResponse.json({ error: "Invalid submission." }, { status: 400 });
+      }
+
+      const clientIp = getVerifiedClientIp(request);
+      const turnstile = await verifyTurnstileToken({
+        token: rawBody.turnstileToken,
+        expectedAction: "service_booking",
+        remoteIp: clientIp,
+      });
+      if (!turnstile.valid) {
+        const status = turnstile.code === "VERIFICATION_UNAVAILABLE" ? 503 : 400;
+        return NextResponse.json(
+          { error: turnstile.error || "Security verification failed." },
+          { status }
+        );
+      }
+
+      const ipLimit = await checkAndConsumeRateLimit({
+        key: `booking:ip:${clientIp}`,
+        maxAttempts: 12,
+        windowSeconds: 900,
+      });
+      if (!ipLimit.allowed) {
+        return NextResponse.json(
+          { error: "Too many booking requests from your connection. Please wait a few minutes and try again." },
+          { status: 429, headers: { "Retry-After": String(ipLimit.retryAfterSeconds) } }
+        );
+      }
+
+      const emailKey = typeof rawBody.clientEmail === "string" ? rawBody.clientEmail.trim().toLowerCase() : "";
+      if (emailKey) {
+        const emailLimit = await checkAndConsumeRateLimit({
+          key: `booking:email:${emailKey}`,
+          maxAttempts: 5,
+          windowSeconds: 1800,
+        });
+        if (!emailLimit.allowed) {
+          return NextResponse.json(
+            { error: "Too many recent booking requests for this email address. Please try again later." },
+            { status: 429, headers: { "Retry-After": String(emailLimit.retryAfterSeconds) } }
+          );
+        }
+      }
+
+      const phoneKey = typeof rawBody.clientPhone === "string" ? rawBody.clientPhone.replace(/\D/g, "") : "";
+      if (phoneKey.length >= 8) {
+        const phoneLimit = await checkAndConsumeRateLimit({
+          key: `booking:phone:${phoneKey}`,
+          maxAttempts: 5,
+          windowSeconds: 1800,
+        });
+        if (!phoneLimit.allowed) {
+          return NextResponse.json(
+            { error: "Too many recent booking requests for this phone number. Please try again later." },
+            { status: 429, headers: { "Retry-After": String(phoneLimit.retryAfterSeconds) } }
+          );
+        }
+      }
+    }
 
     const offeringId = typeof rawBody.offeringId === "string" ? rawBody.offeringId.trim() : "";
     const therapistId = typeof rawBody.therapistId === "string" ? rawBody.therapistId.trim() : "";
@@ -349,9 +449,10 @@ export async function POST(request: Request) {
       console.warn("Could not sync booking to CRM:", crmErr);
     }
 
-    // 9. Seamless EMR Continuity: Ensure patient record exists
-    try {
-      const allPatients = await getAllPatients();
+    // 9. Seamless EMR Continuity: Only create clinical patient records for confirmed bookings (never unconfirmed public spam)
+    if (saved.status === "confirmed") {
+      try {
+        const allPatients = await getAllPatients();
       const existingPatient = allPatients.find(
         (p) =>
           p.phone === saved.clientPhone ||
@@ -369,8 +470,9 @@ export async function POST(request: Request) {
           clinicalAlerts: ["New Patient Intake Pending"],
         });
       }
-    } catch (emrErr) {
-      console.warn("Could not sync booking to EMR:", emrErr);
+      } catch (emrErr) {
+        console.warn("Could not sync booking to EMR:", emrErr);
+      }
     }
 
     // 10. Transactional Email Notifications
@@ -505,9 +607,12 @@ export async function POST(request: Request) {
       };
     }
 
+    const trackingToken = createBookingTrackingToken(saved.bookingReference);
+
     return NextResponse.json({
       success: true,
       booking: saved,
+      trackingToken,
       notifications: {
         customerEmail: customerEmailResult,
         adminEmail: adminEmailResult,

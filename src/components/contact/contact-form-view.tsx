@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Send, CheckCircle2, AlertCircle, RefreshCw, MessageSquare, Sparkles } from "lucide-react";
+import { TurnstileWidget } from "@/components/security/turnstile-widget";
 
 export function ContactFormView() {
   const [name, setName] = useState("");
@@ -12,6 +13,8 @@ export function ContactFormView() {
   const [message, setMessage] = useState("");
   const [consent, setConsent] = useState(false);
   const [honeypot, setHoneypot] = useState(""); // hidden spam trap
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -49,6 +52,10 @@ export function ContactFormView() {
       setErrorMessage("Please agree to let our team contact you regarding this inquiry.");
       return;
     }
+    if (!turnstileToken) {
+      setErrorMessage("Please complete the security verification check before submitting.");
+      return;
+    }
 
     setIsSubmitting(true);
 
@@ -64,6 +71,7 @@ export function ContactFormView() {
           subject,
           message,
           website_url_hp: honeypot, // honeypot
+          turnstileToken,
         }),
       });
 
@@ -71,6 +79,8 @@ export function ContactFormView() {
 
       if (!res.ok) {
         setErrorMessage(data.error || "Failed to submit inquiry. Please try again.");
+        setTurnstileToken("");
+        setTurnstileResetSignal((n) => n + 1);
         setIsSubmitting(false);
         return;
       }
@@ -288,6 +298,15 @@ export function ContactFormView() {
         <label htmlFor="consent" className="text-xs font-inter text-brand-secondary leading-relaxed cursor-pointer">
           I consent to having Auro Perfect Vision securely store my inquiry details and contact me via email or phone regarding this request.
         </label>
+      </div>
+
+      <div className="pt-1">
+        <TurnstileWidget
+          action="contact"
+          onVerify={setTurnstileToken}
+          onExpire={() => setTurnstileToken("")}
+          resetSignal={turnstileResetSignal}
+        />
       </div>
 
       {/* Submit Button */}

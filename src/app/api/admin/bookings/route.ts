@@ -251,6 +251,34 @@ export async function PUT(request: Request) {
       });
     }
 
+    if (action === "mark_spam") {
+      const updated = isMySQLConfigured()
+        ? await db.dbRejectBooking(bookingId, "Marked as suspected spam by staff")
+        : rejectBooking(bookingId, "Marked as suspected spam by staff");
+      if (!updated) {
+        return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+      }
+      return NextResponse.json({ success: true, booking: updated });
+    }
+
+    if (action === "restore_spam") {
+      const all = isMySQLConfigured() ? await db.dbGetAllBookings() : getAllBookings();
+      const target = all.find((b) => b.id === bookingId);
+      if (!target) {
+        return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+      }
+      const restored: Booking = {
+        ...target,
+        status: "pending_approval",
+      };
+      if (isMySQLConfigured()) {
+        await db.dbSaveBooking(restored);
+      } else {
+        saveBooking(restored);
+      }
+      return NextResponse.json({ success: true, booking: restored });
+    }
+
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   } catch (err: any) {
     console.error("[Booking Action Error]:", err);

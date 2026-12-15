@@ -67,6 +67,8 @@ interface DemoStoreContextType {
     currency: "INR" | "USD";
     paymentMethod: PaymentMethod;
     intakeAnswers: Record<string, any>;
+    turnstileToken?: string;
+    website_url_hp?: string;
   }) => Promise<Booking>;
   refreshPublicContent: () => Promise<void>;
   approveBooking: (bookingId: string) => void;
@@ -319,6 +321,8 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     currency: "INR" | "USD";
     paymentMethod: PaymentMethod;
     intakeAnswers: Record<string, any>;
+    turnstileToken?: string;
+    website_url_hp?: string;
   }): Promise<Booking> => {
     const offering = offerings.find((o) => o.id === bookingData.offeringId);
     const therapist = therapists.find((t) => t.id === bookingData.therapistId);
@@ -356,7 +360,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     const res = await fetch("/api/public/bookings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        turnstileToken: bookingData.turnstileToken,
+        website_url_hp: bookingData.website_url_hp,
+      }),
     });
 
     const data = await res.json().catch(() => null);

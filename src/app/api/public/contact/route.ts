@@ -11,6 +11,12 @@ import {
   getEmailReplyTo,
 } from "@/lib/server/email";
 import { sendClinicWhatsAppNotification, WhatsAppDispatchResult } from "@/lib/server/whatsapp";
+import { verifyTurnstileToken } from "@/lib/server/turnstile";
+import {
+  checkAndConsumeRateLimit,
+  getVerifiedClientIp,
+  isRequestTooLarge,
+} from "@/lib/server/rate-limit";
 
 const ALLOWED_VISIT_PURPOSES = [
   "General Eye Check-up",
@@ -21,6 +27,10 @@ const ALLOWED_VISIT_PURPOSES = [
 
 export async function POST(request: Request) {
   try {
+    if (isRequestTooLarge(request, 65536)) {
+      return NextResponse.json({ error: "Request payload too large." }, { status: 413 });
+    }
+
     let body: Record<string, any>;
     try {
       body = await request.json();
@@ -32,7 +42,71 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
     }
 
-    // Anti-spam honeypot check
+    // Anti-spam honeypot check before any side effects
+    if (body.website_url_hp && String(body.website_url_hp).trim().length > 0) {
+      return NextResponse.json({ error: "Invalid submission." }, { status: 400 });
+    }
+
+    // Mandatory Turnstile verification (action derived from validated requestType)
+    const expectedAction =
+      body.requestType === "general_appointment" ? "general_appointment" : "contact";
+    const clientIp = getVerifiedClientIp(request);
+
+    const turnstile = await verifyTurnstileToken({
+      token: body.turnstileToken,
+      expectedAction,
+      remoteIp: clientIp,
+    });
+    if (!turnstile.valid) {
+      const status = turnstile.code === "VERIFICATION_UNAVAILABLE" ? 503 : 400;
+      return NextResponse.json(
+        { error: turnstile.error || "Security verification failed." },
+        { status }
+      );
+    }
+
+    // Persistent rate limiting (per-IP, per-email, per-phone)
+    const ipLimit = await checkAndConsumeRateLimit({
+      key: `contact:ip:${clientIp}`,
+      maxAttempts: 12,
+      windowSeconds: 900,
+    });
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests from your connection. Please wait a few minutes and try again." },
+        { status: 429, headers: { "Retry-After": String(ipLimit.retryAfterSeconds) } }
+      );
+    }
+
+    const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (rawEmail) {
+      const emailLimit = await checkAndConsumeRateLimit({
+        key: `contact:email:${rawEmail}`,
+        maxAttempts: 5,
+        windowSeconds: 1800,
+      });
+      if (!emailLimit.allowed) {
+        return NextResponse.json(
+          { error: "Too many recent requests for this email address. Please try again later." },
+          { status: 429, headers: { "Retry-After": String(emailLimit.retryAfterSeconds) } }
+        );
+      }
+    }
+
+    const rawPhone = typeof body.phone === "string" ? body.phone.replace(/\D/g, "") : "";
+    if (rawPhone.length >= 8) {
+      const phoneLimit = await checkAndConsumeRateLimit({
+        key: `contact:phone:${rawPhone}`,
+        maxAttempts: 5,
+        windowSeconds: 1800,
+      });
+      if (!phoneLimit.allowed) {
+        return NextResponse.json(
+          { error: "Too many recent requests for this phone number. Please try again later." },
+          { status: 429, headers: { "Retry-After": String(phoneLimit.retryAfterSeconds) } }
+        );
+      }
+    }
     if (body.website_url_hp) {
       return NextResponse.json({ success: true, message: "Thank you for reaching out." });
     }
