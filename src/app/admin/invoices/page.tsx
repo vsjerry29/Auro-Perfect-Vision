@@ -129,6 +129,11 @@ export default function AdminInvoicesPage() {
     setCustomerAddress("");
     setCustomInvoiceNumber("");
     setInvoiceDate(new Date().toISOString().slice(0, 10));
+    setDueDate("");
+    setInitialAmountReceived("0");
+    setInitialPaymentMethod("upi");
+    setInitialPaymentDate(new Date().toISOString().slice(0, 10));
+    setInitialTransactionRef("");
     setItems([EMPTY_ITEM()]);
     setDiscountAmount(0);
     setApplyConfiguredTax(Boolean(billingSettings.taxEnabled && billingSettings.taxRatePercent > 0));
@@ -146,6 +151,13 @@ export default function AdminInvoicesPage() {
     setCustomerAddress(inv.customerAddress || "");
     setCustomInvoiceNumber(inv.invoiceNumber || "");
     setInvoiceDate(inv.invoiceDate || new Date().toISOString().slice(0, 10));
+    setDueDate(inv.dueDate || "");
+    setInitialAmountReceived(
+      inv.draftInitialPayment?.amountINR !== undefined ? String(inv.draftInitialPayment.amountINR) : "0"
+    );
+    setInitialPaymentMethod(inv.draftInitialPayment?.paymentMethod || "upi");
+    setInitialPaymentDate(inv.draftInitialPayment?.paymentDate || new Date().toISOString().slice(0, 10));
+    setInitialTransactionRef(inv.draftInitialPayment?.transactionReference || "");
     setItems(inv.items && inv.items.length > 0 ? inv.items : [EMPTY_ITEM()]);
     setDiscountAmount(inv.discountAmount || 0);
     setApplyConfiguredTax(Boolean((inv.taxRatePercent || 0) > 0 && billingSettings.taxEnabled));
@@ -228,7 +240,7 @@ export default function AdminInvoicesPage() {
         applyConfiguredTax,
         notes,
         finalize,
-        ...(finalize && parsedInitial > 0
+        ...(parsedInitial > 0
           ? {
               initialPayment: {
                 amountINR: parsedInitial,

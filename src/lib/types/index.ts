@@ -238,6 +238,13 @@ export interface InvoiceRecord {
   paidAt?: string;
   paidByStaff?: string;
   paymentHistory?: InvoicePaymentRecord[];
+  draftInitialPayment?: {
+    amountINR?: number;
+    paymentMethod?: string;
+    paymentDate?: string;
+    transactionReference?: string;
+    notes?: string;
+  };
   notes?: string;
   createdByStaffId?: string;
   createdByStaffName?: string;

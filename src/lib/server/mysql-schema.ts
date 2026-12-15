@@ -716,6 +716,14 @@ export async function initMySQLSchema(): Promise<{ success: boolean; tablesCreat
       "ALTER TABLE invoices ADD COLUMN created_by_staff_name VARCHAR(255) NULL",
       "ALTER TABLE invoices ADD COLUMN finalized_at DATETIME NULL",
       "ALTER TABLE invoices ADD COLUMN finalized_by_staff_name VARCHAR(255) NULL",
+      "ALTER TABLE invoices ADD COLUMN customer_address TEXT NULL",
+      "ALTER TABLE invoices ADD COLUMN practitioner_name VARCHAR(255) NULL",
+      "ALTER TABLE invoices ADD COLUMN service_date VARCHAR(64) NULL",
+      "ALTER TABLE invoices ADD COLUMN due_date DATE NULL",
+      "ALTER TABLE invoices ADD COLUMN paid_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
+      "ALTER TABLE invoices ADD COLUMN pending_amount DECIMAL(10, 2) NULL",
+      "ALTER TABLE invoices ADD COLUMN payment_history_json JSON NULL",
+      "ALTER TABLE invoices ADD COLUMN draft_initial_payment_json JSON NULL",
       "ALTER TABLE invoices ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
     ];
     for (const stmt of invoiceEnhancements) {

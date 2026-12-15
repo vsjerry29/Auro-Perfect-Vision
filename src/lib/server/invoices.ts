@@ -470,6 +470,21 @@ export async function createEffectiveManualInvoice(
     });
   }
 
+  const draftInitialPayment =
+    !isFinalized && rawInitialAmount > 0
+      ? {
+          amountINR: Math.round(rawInitialAmount * 100) / 100,
+          paymentMethod: (input.initialPayment?.paymentMethod || "upi").trim(),
+          paymentDate:
+            typeof input.initialPayment?.paymentDate === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(input.initialPayment.paymentDate.trim())
+              ? input.initialPayment.paymentDate.trim()
+              : invoiceDate,
+          transactionReference: input.initialPayment?.transactionReference?.trim() || undefined,
+          notes: input.initialPayment?.notes?.trim() || undefined,
+        }
+      : undefined;
+
   const invId = `inv-${crypto.randomUUID().slice(0, 12)}`;
   for (const p of paymentHistory) {
     p.invoiceId = invId;
@@ -503,6 +518,7 @@ export async function createEffectiveManualInvoice(
     paidAt,
     paidByStaff,
     paymentHistory,
+    draftInitialPayment,
     notes: input.notes?.trim() || undefined,
     issuedAt: now,
     finalizedAt: isFinalized ? now : undefined,
@@ -561,6 +577,80 @@ export async function updateEffectiveDraftInvoice(
 
   const now = new Date().toISOString();
   const isFinalized = Boolean(input.finalize);
+  const invoiceDate =
+    typeof input.invoiceDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.invoiceDate.trim())
+      ? input.invoiceDate.trim()
+      : existing.invoiceDate || now.slice(0, 10);
+  const dueDate =
+    typeof input.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate.trim())
+      ? input.dueDate.trim()
+      : input.dueDate === ""
+        ? undefined
+        : existing.dueDate;
+
+  const candidateInitial = input.initialPayment ?? existing.draftInitialPayment;
+  const rawInitialAmount = Number(candidateInitial?.amountINR || 0);
+  let paidAmount = 0;
+  let pendingAmount = totals.totalAmount;
+  let paymentStatus: "unpaid" | "partial" | "paid" = "unpaid";
+  let status: "draft" | "issued" | "paid" = isFinalized ? "issued" : "draft";
+  let paymentMethod: string | undefined;
+  let paidAt: string | undefined;
+  let paidByStaff: string | undefined;
+  const paymentHistory: NonNullable<InvoiceRecord["paymentHistory"]> = [];
+
+  if (isFinalized && rawInitialAmount > 0) {
+    const roundedInitial = Math.round(rawInitialAmount * 100) / 100;
+    if (roundedInitial > totals.totalAmount) {
+      throw new Error("Initial payment amount cannot exceed the invoice total.");
+    }
+    const method = (candidateInitial?.paymentMethod || "upi").trim();
+    const allowedMethods = new Set(["cash", "upi", "card", "bank_transfer", "offline", "razorpay"]);
+    if (!allowedMethods.has(method)) {
+      throw new Error("Invalid payment method.");
+    }
+    const pDate =
+      typeof candidateInitial?.paymentDate === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(candidateInitial.paymentDate.trim())
+        ? candidateInitial.paymentDate.trim()
+        : invoiceDate;
+
+    paidAmount = roundedInitial;
+    pendingAmount = Math.max(0, Math.round((totals.totalAmount - paidAmount) * 100) / 100);
+    paymentStatus = pendingAmount <= 0 ? "paid" : "partial";
+    if (paymentStatus === "paid") status = "paid";
+    paymentMethod = method;
+    paidAt = now;
+    paidByStaff = staff.fullName;
+    paymentHistory.push({
+      id: `pay-${crypto.randomUUID().slice(0, 12)}`,
+      invoiceId: existing.id,
+      amountINR: paidAmount,
+      paymentMethod: method,
+      paymentDate: pDate,
+      transactionReference: candidateInitial?.transactionReference?.trim() || undefined,
+      notes: candidateInitial?.notes?.trim() || undefined,
+      recordedByStaffId: staff.userId,
+      recordedByStaffName: staff.fullName,
+      createdAt: now,
+    });
+  }
+
+  const draftInitialPayment =
+    !isFinalized && rawInitialAmount > 0
+      ? {
+          amountINR: Math.round(rawInitialAmount * 100) / 100,
+          paymentMethod: (candidateInitial?.paymentMethod || "upi").trim(),
+          paymentDate:
+            typeof candidateInitial?.paymentDate === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(candidateInitial.paymentDate.trim())
+              ? candidateInitial.paymentDate.trim()
+              : invoiceDate,
+          transactionReference: candidateInitial?.transactionReference?.trim() || undefined,
+          notes: candidateInitial?.notes?.trim() || undefined,
+        }
+      : undefined;
+
   const updated: InvoiceRecord = {
     ...existing,
     clientContactId: input.clientContactId?.trim() || existing.clientContactId,
@@ -568,10 +658,10 @@ export async function updateEffectiveDraftInvoice(
     customerEmail: input.customerEmail?.trim() || undefined,
     customerPhone: input.customerPhone?.trim() || undefined,
     customerAddress: input.customerAddress?.trim() || existing.customerAddress,
-    invoiceDate:
-      typeof input.invoiceDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.invoiceDate.trim())
-        ? input.invoiceDate.trim()
-        : existing.invoiceDate || now.slice(0, 10),
+    practitionerName: input.practitionerName?.trim() || existing.practitionerName,
+    serviceDate: input.serviceDate?.trim() || existing.serviceDate,
+    invoiceDate,
+    dueDate,
     items,
     subtotalAmount: totals.subtotalAmount,
     discountAmount: totals.discountAmount,
@@ -579,7 +669,15 @@ export async function updateEffectiveDraftInvoice(
     taxRatePercent: totals.taxRatePercent,
     taxAmount: totals.taxAmount,
     totalAmount: totals.totalAmount,
-    status: isFinalized ? "issued" : "draft",
+    paidAmount,
+    pendingAmount,
+    status,
+    paymentStatus,
+    paymentMethod,
+    paidAt,
+    paidByStaff,
+    paymentHistory,
+    draftInitialPayment,
     notes: input.notes?.trim() || undefined,
     finalizedAt: isFinalized ? now : undefined,
     finalizedByStaffName: isFinalized ? staff.fullName : undefined,
@@ -620,9 +718,52 @@ export async function finalizeEffectiveInvoice(
   }
 
   const now = new Date().toISOString();
+  const draftInit = existing.draftInitialPayment;
+  const rawInitial = Number(draftInit?.amountINR || 0);
+  let paidAmount = existing.paidAmount ?? 0;
+  let pendingAmount = existing.pendingAmount ?? Math.max(0, existing.totalAmount - paidAmount);
+  let paymentStatus: InvoiceRecord["paymentStatus"] = existing.paymentStatus || "unpaid";
+  let status: InvoiceRecord["status"] = "issued";
+  let paymentMethod = existing.paymentMethod;
+  let paidAt = existing.paidAt;
+  let paidByStaff = existing.paidByStaff;
+  const paymentHistory = Array.isArray(existing.paymentHistory) ? [...existing.paymentHistory] : [];
+
+  if (rawInitial > 0 && paymentHistory.length === 0) {
+    const roundedInitial = Math.min(existing.totalAmount, Math.round(rawInitial * 100) / 100);
+    const method = (draftInit?.paymentMethod || "upi").trim();
+    paidAmount = roundedInitial;
+    pendingAmount = Math.max(0, Math.round((existing.totalAmount - paidAmount) * 100) / 100);
+    paymentStatus = pendingAmount <= 0 ? "paid" : "partial";
+    if (paymentStatus === "paid") status = "paid";
+    paymentMethod = method;
+    paidAt = now;
+    paidByStaff = staff.fullName;
+    paymentHistory.push({
+      id: `pay-${crypto.randomUUID().slice(0, 12)}`,
+      invoiceId: existing.id,
+      amountINR: paidAmount,
+      paymentMethod: method,
+      paymentDate: draftInit?.paymentDate || existing.invoiceDate || now.slice(0, 10),
+      transactionReference: draftInit?.transactionReference || undefined,
+      notes: draftInit?.notes || undefined,
+      recordedByStaffId: staff.userId,
+      recordedByStaffName: staff.fullName,
+      createdAt: now,
+    });
+  }
+
   const updated: InvoiceRecord = {
     ...existing,
-    status: "issued",
+    status,
+    paymentStatus,
+    paidAmount,
+    pendingAmount,
+    paymentMethod,
+    paidAt,
+    paidByStaff,
+    paymentHistory,
+    draftInitialPayment: undefined,
     issuedAt: now,
     finalizedAt: now,
     finalizedByStaffName: staff.fullName,
