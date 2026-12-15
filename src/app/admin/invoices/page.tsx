@@ -60,6 +60,11 @@ export default function AdminInvoicesPage() {
   const [customerAddress, setCustomerAddress] = useState("");
   const [customInvoiceNumber, setCustomInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState("");
+  const [initialAmountReceived, setInitialAmountReceived] = useState("0");
+  const [initialPaymentMethod, setInitialPaymentMethod] = useState("upi");
+  const [initialPaymentDate, setInitialPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [initialTransactionRef, setInitialTransactionRef] = useState("");
   const [shareWhatsAppInvoice, setShareWhatsAppInvoice] = useState<InvoiceRecord | null>(null);
   const [sharingEmailId, setSharingEmailId] = useState<string | null>(null);
   const [items, setItems] = useState<InvoiceLineItem[]>([EMPTY_ITEM()]);
@@ -200,6 +205,12 @@ export default function AdminInvoicesPage() {
       return;
     }
 
+    const parsedInitial = Math.max(0, Number(initialAmountReceived) || 0);
+    if (finalize && parsedInitial > previewTotals.total) {
+      alert(`Amount received (₹${parsedInitial}) cannot exceed Grand Total (₹${previewTotals.total}).`);
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -211,11 +222,22 @@ export default function AdminInvoicesPage() {
         customerPhone: customerPhone.trim(),
         customerAddress: customerAddress.trim(),
         invoiceDate,
+        dueDate: dueDate.trim() || undefined,
         items,
         discountAmount,
         applyConfiguredTax,
         notes,
         finalize,
+        ...(finalize && parsedInitial > 0
+          ? {
+              initialPayment: {
+                amountINR: parsedInitial,
+                paymentMethod: initialPaymentMethod,
+                paymentDate: initialPaymentDate || invoiceDate,
+                transactionReference: initialTransactionRef.trim() || undefined,
+              },
+            }
+          : {}),
       };
 
       const res = await fetch("/api/admin/invoices", {
@@ -788,6 +810,65 @@ export default function AdminInvoicesPage() {
                 )}
 
                 <div>
+                  <label className="block font-semibold text-ink mb-1">Due Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-brand-gray"
+                  />
+                </div>
+
+                <div className="bg-canvas-light rounded-2xl p-3.5 border border-brand-gray space-y-3">
+                  <div className="text-xs font-bold text-ink">Initial Payment (Optional on Issuance)</div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-ink mb-1">Amount Received (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={initialAmountReceived}
+                        onChange={(e) => setInitialAmountReceived(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-brand-gray bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-ink mb-1">Payment Method</label>
+                      <select
+                        value={initialPaymentMethod}
+                        onChange={(e) => setInitialPaymentMethod(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-brand-gray bg-white"
+                      >
+                        <option value="upi">UPI</option>
+                        <option value="cash">Cash</option>
+                        <option value="card">Card</option>
+                        <option value="bank_transfer">Bank Transfer</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-ink mb-1">Payment Date</label>
+                      <input
+                        type="date"
+                        value={initialPaymentDate}
+                        onChange={(e) => setInitialPaymentDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-brand-gray bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-ink mb-1">Transaction Ref (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="UTR / Receipt #"
+                        value={initialTransactionRef}
+                        onChange={(e) => setInitialTransactionRef(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-brand-gray bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
                   <label className="block font-semibold text-ink mb-1">Notes</label>
                   <textarea
                     rows={2}
@@ -804,27 +885,35 @@ export default function AdminInvoicesPage() {
                   <span className="text-ink-muted">Subtotal</span>
                   <span className="font-semibold">{formatCurrency(previewTotals.subtotal, "INR")}</span>
                 </div>
-                {previewTotals.discount > 0 && (
-                  <div className="flex justify-between text-emerald-700">
-                    <span>Discount</span>
-                    <span>-{formatCurrency(previewTotals.discount, "INR")}</span>
-                  </div>
-                )}
-                {previewTotals.tax > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-ink-muted">
-                      {billingSettings.taxLabel} ({previewTotals.taxRate}%)
-                    </span>
-                    <span>{formatCurrency(previewTotals.tax, "INR")}</span>
-                  </div>
-                )}
+                <div className="flex justify-between text-emerald-700">
+                  <span>Discount</span>
+                  <span>-{formatCurrency(previewTotals.discount, "INR")}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-ink-muted">
+                    {billingSettings.taxLabel} ({previewTotals.taxRate}%)
+                  </span>
+                  <span>{formatCurrency(previewTotals.tax, "INR")}</span>
+                </div>
                 <div className="flex justify-between text-sm font-bold text-brand-purple border-t border-brand-gray pt-2">
-                  <span>Total (INR)</span>
+                  <span>Grand Total (INR)</span>
                   <span>{formatCurrency(previewTotals.total, "INR")}</span>
                 </div>
-                <p className="text-[11px] text-ink-muted pt-1">
-                  Invoices are created as Unpaid. Record payment explicitly after receipt.
-                </p>
+                <div className="flex justify-between text-xs text-emerald-700">
+                  <span>Paid Amount</span>
+                  <span className="font-semibold">
+                    {formatCurrency(Math.min(previewTotals.total, Math.max(0, Number(initialAmountReceived) || 0)), "INR")}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs font-bold text-amber-700 border-t border-brand-gray pt-1.5">
+                  <span>Pending Amount</span>
+                  <span>
+                    {formatCurrency(
+                      Math.max(0, previewTotals.total - Math.max(0, Number(initialAmountReceived) || 0)),
+                      "INR"
+                    )}
+                  </span>
+                </div>
               </div>
             </div>
 
