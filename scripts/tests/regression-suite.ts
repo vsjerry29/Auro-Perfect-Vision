@@ -1132,12 +1132,10 @@ async function runRegressionSuite() {
       "Authoritative INR fee for Eye Yoga must override tampered amount"
     );
 
-    // Idempotent retry on identical ID/reference/slot/email
+    // Duplicate/retry booking on same slot must be blocked with 409 (server-generated IDs/references)
+    assert.notStrictEqual(body1.booking.bookingReference, draftRef, "Server must generate authoritative bookingReference");
     const resRetry = await postPublicBookingHandler(createReq());
-    assert.strictEqual(resRetry.status, 200);
-    const bodyRetry = await resRetry.json();
-    assert.strictEqual(bodyRetry.idempotentRetry, true);
-    assert.strictEqual(bodyRetry.booking.bookingReference, draftRef);
+    assert.strictEqual(resRetry.status, 409);
 
     // Concurrent second visitor trying same therapist + date + slot must fail 409
     const conflictRes = await postPublicBookingHandler(
@@ -1163,21 +1161,21 @@ async function runRegressionSuite() {
     );
     assert.strictEqual(conflictRes.status, 409, "Concurrent double-booking must return HTTP 409");
 
-    // GET tracking lookup returns saved booking
+    // GET tracking lookup returns saved booking with scoped trackingToken
     const lookupRes = await getPublicBookingHandler(
-      new Request(`http://localhost/api/public/bookings?reference=${encodeURIComponent(draftRef)}`)
+      new Request(`http://localhost/api/public/bookings?reference=${encodeURIComponent(body1.booking.bookingReference)}&token=${encodeURIComponent(body1.trackingToken)}`)
     );
     assert.strictEqual(lookupRes.status, 200);
     const lookupData = await lookupRes.json();
-    assert.strictEqual(lookupData.booking.bookingReference, draftRef);
+    assert.strictEqual(lookupData.booking.bookingReference, body1.booking.bookingReference);
 
     // Verify customer confirmation & admin notification dispatch logs were recorded
     const emailLogs = await getRecentEmailLogs(20);
     const custLog = emailLogs.find(
-      (l: any) => l.booking_id === draftId && l.template_key === "booking_confirmation"
+      (l: any) => l.booking_id === body1.booking.id && l.template_key === "booking_confirmation"
     );
     const adminLog = emailLogs.find(
-      (l: any) => l.booking_id === draftId && l.template_key === "admin_new_booking_alert"
+      (l: any) => l.booking_id === body1.booking.id && l.template_key === "admin_new_booking_alert"
     );
     assert(custLog, "Customer email dispatch log must be recorded");
     assert(adminLog, "Admin email dispatch log must be recorded");

@@ -83,6 +83,11 @@ async function markTokenUsed(tokenHash: string): Promise<void> {
   if (isMySQLConfigured() && !isTestMode()) {
     try {
       await initMySQLSchema();
+      if (Math.random() < 0.02) {
+        await execute(
+          "DELETE FROM turnstile_used_tokens WHERE created_at < DATE_SUB(NOW(), INTERVAL 1 DAY)"
+        ).catch(() => {});
+      }
       await execute(
         "INSERT IGNORE INTO turnstile_used_tokens (token_hash, created_at) VALUES (?, NOW())",
         [tokenHash]

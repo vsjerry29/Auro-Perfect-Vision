@@ -15,7 +15,7 @@ import { verifyTurnstileToken } from "@/lib/server/turnstile";
 import {
   checkAndConsumeRateLimit,
   getVerifiedClientIp,
-  isRequestTooLarge,
+  readJsonBodyWithLimit,
 } from "@/lib/server/rate-limit";
 
 const ALLOWED_VISIT_PURPOSES = [
@@ -27,45 +27,19 @@ const ALLOWED_VISIT_PURPOSES = [
 
 export async function POST(request: Request) {
   try {
-    if (isRequestTooLarge(request, 65536)) {
-      return NextResponse.json({ error: "Request payload too large." }, { status: 413 });
+    const parsedBody = await readJsonBodyWithLimit(request, 65536);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
-
-    let body: Record<string, any>;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
-    }
-
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
-    }
+    const body = parsedBody.data;
 
     // Anti-spam honeypot check before any side effects
     if (body.website_url_hp && String(body.website_url_hp).trim().length > 0) {
       return NextResponse.json({ error: "Invalid submission." }, { status: 400 });
     }
 
-    // Mandatory Turnstile verification (action derived from validated requestType)
-    const expectedAction =
-      body.requestType === "general_appointment" ? "general_appointment" : "contact";
+    // Persistent rate limiting BEFORE calling Turnstile siteverify
     const clientIp = getVerifiedClientIp(request);
-
-    const turnstile = await verifyTurnstileToken({
-      token: body.turnstileToken,
-      expectedAction,
-      remoteIp: clientIp,
-    });
-    if (!turnstile.valid) {
-      const status = turnstile.code === "VERIFICATION_UNAVAILABLE" ? 503 : 400;
-      return NextResponse.json(
-        { error: turnstile.error || "Security verification failed." },
-        { status }
-      );
-    }
-
-    // Persistent rate limiting (per-IP, per-email, per-phone)
     const ipLimit = await checkAndConsumeRateLimit({
       key: `contact:ip:${clientIp}`,
       maxAttempts: 12,
@@ -106,6 +80,23 @@ export async function POST(request: Request) {
           { status: 429, headers: { "Retry-After": String(phoneLimit.retryAfterSeconds) } }
         );
       }
+    }
+
+    // Mandatory Turnstile verification (action derived from validated requestType)
+    const expectedAction =
+      body.requestType === "general_appointment" ? "general_appointment" : "contact";
+
+    const turnstile = await verifyTurnstileToken({
+      token: body.turnstileToken,
+      expectedAction,
+      remoteIp: clientIp,
+    });
+    if (!turnstile.valid) {
+      const status = turnstile.code === "VERIFICATION_UNAVAILABLE" ? 503 : 400;
+      return NextResponse.json(
+        { error: turnstile.error || "Security verification failed." },
+        { status }
+      );
     }
     if (body.website_url_hp) {
       return NextResponse.json({ success: true, message: "Thank you for reaching out." });

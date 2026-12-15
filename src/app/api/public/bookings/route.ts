@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import {
   saveBooking,
@@ -31,7 +32,7 @@ import { verifyTurnstileToken } from "@/lib/server/turnstile";
 import {
   checkAndConsumeRateLimit,
   getVerifiedClientIp,
-  isRequestTooLarge,
+  readJsonBodyWithLimit,
 } from "@/lib/server/rate-limit";
 import {
   createBookingTrackingToken,
@@ -67,8 +68,16 @@ export async function GET(request: Request) {
 
     const token = searchParams.get("token");
     const staffSession = await getCurrentStaffSession().catch(() => null);
+    const isStaffAuthorized = Boolean(
+      staffSession &&
+        (staffSession.role === "admin" ||
+          staffSession.role === "super_admin" ||
+          (staffSession.role === "therapist" &&
+            staffSession.therapistId &&
+            booking.therapistId === staffSession.therapistId))
+    );
     const hasScopedAccess =
-      Boolean(staffSession) || verifyBookingTrackingToken(booking.bookingReference, token);
+      isStaffAuthorized || verifyBookingTrackingToken(booking.bookingReference, token);
 
     if (!hasScopedAccess) {
       return NextResponse.json({
@@ -100,46 +109,24 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    if (isRequestTooLarge(request, 65536)) {
-      return NextResponse.json({ error: "Request payload too large." }, { status: 413 });
+    const parsedBody = await readJsonBodyWithLimit(request, 65536);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
-
-    let rawBody: Record<string, any>;
-    try {
-      rawBody = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON booking payload." }, { status: 400 });
-    }
-
-    if (!rawBody || typeof rawBody !== "object") {
-      return NextResponse.json({ error: "Invalid booking data." }, { status: 400 });
-    }
+    const rawBody = parsedBody.data;
 
     const staffSession = await getCurrentStaffSession().catch(() => null);
     const isStaffAdmin = Boolean(
       staffSession && (staffSession.role === "admin" || staffSession.role === "super_admin")
     );
 
-    // Public (non-staff) submissions must pass honeypot, Turnstile, and rate limits BEFORE any DB/notification side effects
+    // Public (non-staff) submissions must pass honeypot, rate limits, and Turnstile BEFORE any DB/notification side effects
     if (!isStaffAdmin) {
       if (rawBody.website_url_hp && String(rawBody.website_url_hp).trim().length > 0) {
         return NextResponse.json({ error: "Invalid submission." }, { status: 400 });
       }
 
       const clientIp = getVerifiedClientIp(request);
-      const turnstile = await verifyTurnstileToken({
-        token: rawBody.turnstileToken,
-        expectedAction: "service_booking",
-        remoteIp: clientIp,
-      });
-      if (!turnstile.valid) {
-        const status = turnstile.code === "VERIFICATION_UNAVAILABLE" ? 503 : 400;
-        return NextResponse.json(
-          { error: turnstile.error || "Security verification failed." },
-          { status }
-        );
-      }
-
       const ipLimit = await checkAndConsumeRateLimit({
         key: `booking:ip:${clientIp}`,
         maxAttempts: 12,
@@ -180,6 +167,19 @@ export async function POST(request: Request) {
             { status: 429, headers: { "Retry-After": String(phoneLimit.retryAfterSeconds) } }
           );
         }
+      }
+
+      const turnstile = await verifyTurnstileToken({
+        token: rawBody.turnstileToken,
+        expectedAction: "service_booking",
+        remoteIp: clientIp,
+      });
+      if (!turnstile.valid) {
+        const status = turnstile.code === "VERIFICATION_UNAVAILABLE" ? 503 : 400;
+        return NextResponse.json(
+          { error: turnstile.error || "Security verification failed." },
+          { status }
+        );
       }
     }
 
@@ -321,15 +321,13 @@ export async function POST(request: Request) {
     const seatsBooked = Math.max(1, Math.min(maxSeats, Math.floor(Number(rawBody.seatsBooked) || 1)));
     const authoritativeAmount = offering.price.inr * seatsBooked;
 
-    const cleanId =
-      typeof rawBody.id === "string" && rawBody.id.trim().length >= 6 && rawBody.id.trim().length <= 64
-        ? rawBody.id.trim()
-        : `bk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const cleanId = isStaffAdmin && typeof rawBody.id === "string" && rawBody.id.trim().length >= 6 && rawBody.id.trim().length <= 64
+      ? rawBody.id.trim()
+      : `bk-${crypto.randomUUID().slice(0, 12)}`;
 
-    const cleanRef =
-      typeof rawBody.bookingReference === "string" && /^APV-[A-Z0-9-]+$/i.test(rawBody.bookingReference.trim())
-        ? rawBody.bookingReference.trim().toUpperCase()
-        : generateBookingReference();
+    const cleanRef = isStaffAdmin && typeof rawBody.bookingReference === "string" && /^APV-[A-Z0-9-]+$/i.test(rawBody.bookingReference.trim())
+      ? rawBody.bookingReference.trim().toUpperCase()
+      : generateBookingReference();
 
     const booking: Booking = {
       id: cleanId,
@@ -349,7 +347,9 @@ export async function POST(request: Request) {
       totalAmount: authoritativeAmount,
       intakeAnswers,
       createdAt:
-        typeof rawBody.createdAt === "string" && rawBody.createdAt ? rawBody.createdAt : new Date().toISOString(),
+        isStaffAdmin && typeof rawBody.createdAt === "string" && rawBody.createdAt
+          ? rawBody.createdAt
+          : new Date().toISOString(),
       // Public self-service bookings strictly enter pending_approval + unpaid/pending offline flow
       paymentMethod:
         isStaffAdmin && rawBody.paymentMethod
