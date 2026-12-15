@@ -159,8 +159,9 @@ export async function verifyTurnstileToken(input: {
     };
   }
 
-  const secret = (process.env.TURNSTILE_SECRET || "").trim();
+  const secret = (process.env.TURNSTILE_SECRET || process.env.TURNSTILE_SECRET_KEY || "").trim();
   if (!secret || secret.includes("placeholder")) {
+    console.warn("[Turnstile] Missing TURNSTILE_SECRET in environment");
     return {
       valid: false,
       code: "MISSING_SECRET",
@@ -187,6 +188,7 @@ export async function verifyTurnstileToken(input: {
     });
 
     if (!res.ok) {
+      console.error("[Turnstile] Siteverify HTTP error", { status: res.status });
       return {
         valid: false,
         code: "VERIFICATION_UNAVAILABLE",
@@ -200,6 +202,14 @@ export async function verifyTurnstileToken(input: {
       action?: string;
       "error-codes"?: string[];
     };
+
+    console.info("[Turnstile] Siteverify response", {
+      success: Boolean(data.success),
+      errorCodes: data["error-codes"] || [],
+      hostname: data.hostname || null,
+      action: data.action || null,
+      expectedAction: input.expectedAction,
+    });
 
     if (!data.success) {
       return {
