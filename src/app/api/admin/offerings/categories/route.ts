@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { getCurrentStaffSession } from "@/lib/server/auth";
-import { isMySQLConfigured, execute, query } from "@/lib/server/mysql";
+import { isMySQLConfigured, execute, query, withTransaction } from "@/lib/server/mysql";
 import { initMySQLSchema } from "@/lib/server/mysql-schema";
-import { getEffectiveOfferings } from "@/lib/server/cms";
+import { getEffectiveOfferings, getAllOfferings, saveEffectiveOffering } from "@/lib/server/cms";
 import type { ServiceCategory } from "@/lib/types";
 
 const globalCategories = globalThis as typeof globalThis & {
@@ -171,15 +171,27 @@ export async function PUT(request: Request) {
 
     if (isMySQLConfigured()) {
       await initMySQLSchema();
-      await execute("UPDATE service_categories SET name = ?, slug = ? WHERE id = ?", [
-        newName,
-        toSlug(newName),
-        id,
-      ]);
-      await execute("UPDATE offerings SET category = ? WHERE category = ?", [newName, target.name]);
+      await withTransaction(async (conn) => {
+        await conn.execute("UPDATE service_categories SET name = ?, slug = ? WHERE id = ?", [
+          newName,
+          toSlug(newName),
+          id,
+        ]);
+        await conn.execute("UPDATE offerings SET category = ? WHERE category = ?", [
+          newName,
+          target.name,
+        ]);
+      });
     } else {
+      const oldName = target.name;
       target.name = newName;
       target.slug = toSlug(newName);
+      const offerings = getAllOfferings(true);
+      for (const o of offerings) {
+        if ((o.category || "").toLowerCase() === oldName.toLowerCase()) {
+          await saveEffectiveOffering({ ...o, category: newName as any });
+        }
+      }
     }
 
     return NextResponse.json({ success: true, categories: await listCategories() });
@@ -209,20 +221,36 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Category not found." }, { status: 404 });
     }
 
+    let affectedCount = 0;
     if (isMySQLConfigured()) {
       await initMySQLSchema();
-      await execute("UPDATE offerings SET category = ? WHERE category = ?", [
-        reassignTo,
-        target.name,
-      ]);
-      await execute("DELETE FROM service_categories WHERE id = ?", [id]);
+      await withTransaction(async (conn) => {
+        const [updateResult] = await conn.execute(
+          "UPDATE offerings SET category = ? WHERE category = ?",
+          [reassignTo, target.name]
+        );
+        affectedCount = Number((updateResult as any)?.affectedRows || 0);
+        await conn.execute("DELETE FROM service_categories WHERE id = ?", [id]);
+      });
     } else {
+      const offerings = getAllOfferings(true);
+      for (const o of offerings) {
+        if ((o.category || "").toLowerCase() === target.name.toLowerCase()) {
+          await saveEffectiveOffering({ ...o, category: reassignTo as any });
+          affectedCount++;
+        }
+      }
       const mem = getMemoryCategories();
       const idx = mem.findIndex((c) => c.id === id);
       if (idx !== -1) mem.splice(idx, 1);
     }
 
-    return NextResponse.json({ success: true, categories: await listCategories() });
+    return NextResponse.json({
+      success: true,
+      affectedCount,
+      reassignedTo: reassignTo,
+      categories: await listCategories(),
+    });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to delete category";
     return NextResponse.json({ error: message }, { status: 500 });

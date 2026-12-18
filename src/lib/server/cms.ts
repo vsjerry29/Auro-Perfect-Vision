@@ -541,14 +541,15 @@ export async function getEffectiveOfferings(includeDrafts = true): Promise<Offer
   if (isMySQLConfigured()) {
     try {
       const dbOfferings = await db.dbGetAllOfferings(includeDrafts);
-      if (dbOfferings.length > 0) {
-        if (includeDrafts) {
-          cmsMemoryStore.set("offerings.json", dbOfferings);
-        }
-        return dbOfferings;
+      if (includeDrafts) {
+        cmsMemoryStore.set("offerings.json", dbOfferings);
       }
+      return dbOfferings;
     } catch (err: any) {
       console.warn("[getEffectiveOfferings MySQL Notice]:", err.message);
+      if (process.env.NODE_ENV === "production") {
+        return [];
+      }
     }
   }
   return getAllOfferings(includeDrafts);
