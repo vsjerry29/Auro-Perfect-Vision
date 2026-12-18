@@ -47,7 +47,7 @@ export default async function HomePage() {
       <TeamPreview initialTherapists={therapists} />
 
       {/* 7. Flagship Programmes */}
-      <FlagshipProgrammesPreview initialOfferings={offerings} />
+      <FlagshipProgrammesPreview initialOfferings={offerings} siteContent={siteContent} />
 
       {/* 8. Visit Our Centre in Pondicherry */}
       <VisitCentre siteContent={siteContent} />

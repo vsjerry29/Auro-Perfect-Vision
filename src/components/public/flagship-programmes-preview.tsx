@@ -7,26 +7,40 @@ import { Compass, Calendar, Users, MapPin, CheckCircle2, ArrowRight } from "luci
 import { useDemoStore } from "@/lib/store";
 import type { Offering } from "@/lib/types";
 
-export function FlagshipProgrammesPreview({ initialOfferings }: { initialOfferings?: Offering[] }) {
+export function FlagshipProgrammesPreview({
+  initialOfferings,
+  siteContent,
+}: {
+  initialOfferings?: Offering[];
+  siteContent?: Record<string, any>;
+}) {
   const { offerings: storeOfferings } = useDemoStore();
+  if (siteContent?.featuredServiceVisible === false) return null;
+
   const source =
     storeOfferings && storeOfferings.length > 0 ? storeOfferings : initialOfferings || [];
   const published = source.filter((o) => o.isPublished !== false);
+  const selectedById = siteContent?.featuredServiceId
+    ? published.find((o) => o.id === siteContent.featuredServiceId)
+    : undefined;
   const programme =
-    published.find((o) => String(o.category).toLowerCase().includes("retreat") || o.slug.includes("retreat")) ||
-    published[0];
+    selectedById ||
+    published.find((o) => String(o.category).toLowerCase().includes("retreat") || o.slug.includes("retreat"));
 
-  const title = programme?.title || "Integral Vision Immersion Programme";
+  if (!programme && !siteContent?.featuredServiceHeading) return null;
+
+  const title = siteContent?.featuredServiceHeading || programme?.title || "";
   const description =
+    siteContent?.featuredServiceDescription ||
     programme?.shortDescription ||
     programme?.fullDescription ||
-    "Experience a structured, practitioner-guided vision care programme in Pondicherry combining Bates methodology, ocular relaxation, and holistic eye wellness.";
+    "";
   const durationLabel = programme?.durationMinutes
     ? `${programme.durationMinutes} mins`
     : "Custom Schedule";
-  const imageUrl = programme?.imageUrl || "/images/methodology-eye-care.webp";
-  const detailHref = programme ? `/therapies/${programme.slug}` : "/therapies";
-  const bookHref = programme ? `/book/${programme.slug}` : "/book";
+  const imageUrl = siteContent?.featuredServiceImageUrl || programme?.imageUrl || "/images/methodology-eye-care.webp";
+  const detailHref = siteContent?.featuredServiceSecondaryLink || (programme ? `/therapies/${programme.slug}` : "/therapies");
+  const bookHref = siteContent?.featuredServicePrimaryLink || (programme ? `/book/${programme.slug}` : "/book");
   return (
     <section className="py-16 lg:py-24 bg-brand-deep text-white relative overflow-hidden border-b border-brand-gray/10">
       {/* Background glow decoration */}

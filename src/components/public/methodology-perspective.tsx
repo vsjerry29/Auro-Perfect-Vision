@@ -29,7 +29,9 @@ const DEFAULT_FEATURES: PerspectiveFeature[] = [
 ];
 
 export function MethodologyPerspective({ siteContent }: { siteContent?: Record<string, any> }) {
-  const badge = siteContent?.perspectiveBadge || "Integral Vision Philosophy";
+  if (siteContent?.perspectiveVisible === false) return null;
+
+  const badge = siteContent?.perspectiveBadge ?? "Integral Vision Philosophy";
   const heading =
     siteContent?.perspectiveHeading || "A Different Perspective on Eye Care & Clarity";
   const description =

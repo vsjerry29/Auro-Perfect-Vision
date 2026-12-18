@@ -34,6 +34,8 @@ export default function AdminOfferingsPage() {
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [categoriesModalOpen, setCategoriesModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [inlineCategoryName, setInlineCategoryName] = useState("");
+  const [reassignTargetById, setReassignTargetById] = useState<Record<string, string>>({});
   const [renamingCategoryId, setRenamingCategoryId] = useState<string | null>(null);
   const [renamingCategoryName, setRenamingCategoryName] = useState("");
   const [loading, setLoading] = useState(true);
@@ -88,38 +90,15 @@ export default function AdminOfferingsPage() {
     setRenamingCategoryId(null);
     setRenamingCategoryName("");
     await fetchCategories();
+    await fetchOfferings();
     setToastMessage(`Category renamed to "${name}".`);
   };
 
-  const handleMoveCategory = async (index: number, direction: -1 | 1) => {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= categories.length) return;
-    const next = [...categories];
-    const [moved] = next.splice(index, 1);
-    next.splice(targetIndex, 0, moved);
-    setCategories(next);
-    const res = await fetch("/api/admin/offerings/categories", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderedIds: next.map((c) => c.id) }),
-    });
-    if (!res.ok) {
-      await fetchCategories();
-      return;
-    }
-    setToastMessage("Category order updated.");
-  };
-
   const handleDeleteCategory = async (cat: ServiceCategory) => {
-    const assignedCount = offerings.filter((o) => o.category === cat.name).length;
-    if (
-      !confirm(
-        `Delete category "${cat.name}"? ${assignedCount > 0 ? `${assignedCount} assigned service(s) will be moved to "Uncategorized".` : "No services are currently assigned."}`
-      )
-    )
-      return;
+    const reassignTo = reassignTargetById[cat.id] || "Uncategorized";
+    if (!confirm(`Delete category "${cat.name}"? Any assigned services will be moved to "${reassignTo}".`)) return;
     const res = await fetch(
-      `/api/admin/offerings/categories?id=${encodeURIComponent(cat.id)}&reassignTo=Uncategorized`,
+      `/api/admin/offerings/categories?id=${encodeURIComponent(cat.id)}&reassignTo=${encodeURIComponent(reassignTo)}`,
       { method: "DELETE" }
     );
     const data = await res.json();
@@ -128,7 +107,48 @@ export default function AdminOfferingsPage() {
       return;
     }
     await fetchCategories();
-    setToastMessage(`Category "${cat.name}" deleted (${data.affectedCount || 0} services moved to Uncategorized).`);
+    await fetchOfferings();
+    setToastMessage(`Category "${cat.name}" deleted (${data.affectedCount || 0} services moved to ${reassignTo}).`);
+  };
+
+  const handleReorderCategory = async (index: number, direction: -1 | 1) => {
+    const next = [...categories];
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= next.length) return;
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIdx, 0, moved);
+    setCategories(next);
+    const res = await fetch("/api/admin/offerings/categories", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderedIds: next.map((c) => c.id) }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.categories)) setCategories(data.categories);
+      setToastMessage("Category order updated.");
+    } else {
+      await fetchCategories();
+    }
+  };
+
+  const handleAddInlineCategory = async () => {
+    const name = inlineCategoryName.trim();
+    if (!name) return;
+    const res = await fetch("/api/admin/offerings/categories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || "Failed to create category");
+      return;
+    }
+    setInlineCategoryName("");
+    await fetchCategories();
+    setCategory(name as OfferingCategory);
+    setToastMessage(`Category "${name}" created and selected.`);
   };
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -845,6 +865,28 @@ export default function AdminOfferingsPage() {
                           <option value={category}>{category}</option>
                         )}
                       </select>
+                      <div className="flex gap-1.5 mt-1.5">
+                        <input
+                          type="text"
+                          placeholder="+ New category..."
+                          value={inlineCategoryName}
+                          onChange={(e) => setInlineCategoryName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleAddInlineCategory();
+                            }
+                          }}
+                          className="flex-1 px-2 py-1 rounded border border-ink-border bg-white text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddInlineCategory}
+                          className="px-2 py-1 rounded bg-brand-purple text-white text-[11px] font-semibold"
+                        >
+                          Add
+                        </button>
+                      </div>
                     </div>
 
                     <div>
@@ -995,90 +1037,124 @@ export default function AdminOfferingsPage() {
                 <p className="text-ink-muted py-4 text-center">No categories yet. Add one above.</p>
               ) : (
                 categories.map((cat, idx) => {
-                  const count = offerings.filter((o) => o.category === cat.name).length;
+                  const assignedCount = offerings.filter(
+                    (o) => (o.category || "Uncategorized").toLowerCase() === cat.name.toLowerCase()
+                  ).length;
+                  const isUncategorized = cat.name.toLowerCase() === "uncategorized";
+                  const otherCats = categories.filter((c) => c.id !== cat.id);
                   return (
-                  <div
-                    key={cat.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-ink-border bg-white"
-                  >
-                    {renamingCategoryId === cat.id ? (
-                      <div className="flex-1 flex gap-2">
-                        <input
-                          type="text"
-                          value={renamingCategoryName}
-                          onChange={(e) => setRenamingCategoryName(e.target.value)}
-                          className="flex-1 px-2 py-1 rounded border border-ink-border text-xs"
-                        />
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          type="button"
-                          onClick={() => handleRenameCategory(cat.id)}
-                        >
-                          Save
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          onClick={() => setRenamingCategoryId(null)}
-                        >
-                          Cancel
-                        </Button>
+                    <div
+                      key={cat.id}
+                      className="flex flex-col gap-2 p-2.5 rounded-lg border border-ink-border bg-white"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        {renamingCategoryId === cat.id ? (
+                          <div className="flex-1 flex gap-2">
+                            <input
+                              type="text"
+                              value={renamingCategoryName}
+                              onChange={(e) => setRenamingCategoryName(e.target.value)}
+                              className="flex-1 px-2 py-1 rounded border border-ink-border text-xs"
+                            />
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              type="button"
+                              onClick={() => handleRenameCategory(cat.id)}
+                            >
+                              Save
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              type="button"
+                              onClick={() => setRenamingCategoryId(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="flex flex-col">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleReorderCategory(idx, -1)}
+                                  className="text-ink-muted hover:text-ink disabled:opacity-30"
+                                  aria-label={`Move ${cat.name} up`}
+                                >
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === categories.length - 1}
+                                  onClick={() => handleReorderCategory(idx, 1)}
+                                  className="text-ink-muted hover:text-ink disabled:opacity-30"
+                                  aria-label={`Move ${cat.name} down`}
+                                >
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="truncate">
+                                <span className="font-semibold text-ink">{cat.name}</span>
+                                <span className="ml-2 text-[11px] text-ink-muted">
+                                  ({assignedCount} {assignedCount === 1 ? "service" : "services"})
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!isUncategorized && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingCategoryId(cat.id);
+                                    setRenamingCategoryName(cat.name);
+                                  }}
+                                >
+                                  Rename
+                                </Button>
+                              )}
+                              {!isUncategorized && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  type="button"
+                                  onClick={() => handleDeleteCategory(cat)}
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                >
+                                  Delete
+                                </Button>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </div>
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-ink">{cat.name}</span>
-                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-canvas-light text-ink-muted border border-ink-border">
-                            {count} {count === 1 ? "service" : "services"}
-                          </span>
+                      {!isUncategorized && assignedCount > 0 && renamingCategoryId !== cat.id && (
+                        <div className="flex items-center gap-2 pl-6 text-[11px] text-ink-muted">
+                          <span>On delete, reassign to:</span>
+                          <select
+                            value={reassignTargetById[cat.id] || "Uncategorized"}
+                            onChange={(e) =>
+                              setReassignTargetById((prev) => ({
+                                ...prev,
+                                [cat.id]: e.target.value,
+                              }))
+                            }
+                            className="px-2 py-0.5 rounded border border-ink-border bg-white text-ink"
+                          >
+                            <option value="Uncategorized">Uncategorized</option>
+                            {otherCats.map((oc) => (
+                              <option key={oc.id} value={oc.name}>
+                                {oc.name}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => handleMoveCategory(idx, -1)}
-                            title="Move up"
-                          >
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            disabled={idx === categories.length - 1}
-                            onClick={() => handleMoveCategory(idx, 1)}
-                            title="Move down"
-                          >
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            onClick={() => {
-                              setRenamingCategoryId(cat.id);
-                              setRenamingCategoryName(cat.name);
-                            }}
-                          >
-                            Rename
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            onClick={() => handleDeleteCategory(cat)}
-                            className="text-red-600 border-red-200 hover:bg-red-50"
-                          >
-                            Delete
-                          </Button>
-                        </div>
-                      </>
-                    )}
-                  </div>
+                      )}
+                    </div>
                   );
                 })
               )}
