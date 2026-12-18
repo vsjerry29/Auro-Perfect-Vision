@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { useDemoStore } from "@/lib/store";
 import {
   Menu,
   X,
@@ -60,39 +61,13 @@ export function SiteHeader() {
   );
   if (isDashboard) return null;
 
-  // Real slugs matching data/cms/offerings.json
-  const featuredTherapiesList = [
-    {
-      title: "Eye Yoga for Children & Adults",
-      slug: "eye-yoga",
-      desc: "Gentle muscular retraining, palming & mobility",
-    },
-    {
-      title: "Digital Screen Strain Recovery",
-      slug: "vision-stress-relief",
-      desc: "Deep relief for asthenopia, blur & glare fatigue",
-    },
-    {
-      title: "Customized Vision Therapy",
-      slug: "customized-vision-therapy",
-      desc: "Bespoke 1-on-1 personalized visual roadmap",
-    },
-    {
-      title: "Dry Eye & Photobiomodulation",
-      slug: "dry-eye-red-light-therapy",
-      desc: "Safe cellular red-light frequency stimulation",
-    },
-    {
-      title: "Visual Skill Enhancement",
-      slug: "visual-skill-enhancement",
-      desc: "Fine-tune visual memory, tracking & coordination",
-    },
-    {
-      title: "7-Day Residential Vision Camp",
-      slug: "retreat-holistic-vision-awakening",
-      desc: "Immersive nature & eye wellness retreat in Pondicherry",
-    },
-  ];
+  const { offerings } = useDemoStore();
+  const publishedServices = (offerings || []).filter((o) => o.isPublished !== false);
+  const featuredTherapiesList = publishedServices.slice(0, 6).map((o) => ({
+    title: o.title,
+    slug: o.slug,
+    desc: o.shortDescription || "",
+  }));
 
   return (
     <>
@@ -245,7 +220,7 @@ export function SiteHeader() {
                       onClick={() => setTherapiesDropdown(false)}
                       className="text-brand-purple font-sora font-semibold hover:text-brand-violet flex items-center gap-1 text-[11px]"
                     >
-                      View All 6 Therapies &rarr;
+                      View All {publishedServices.length} Services &rarr;
                     </Link>
                   </div>
                 </div>

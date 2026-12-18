@@ -11,14 +11,22 @@ interface FeaturedTherapiesProps {
 }
 
 export function FeaturedTherapies({ initialOfferings }: FeaturedTherapiesProps) {
-  const offerings = initialOfferings || [];
-  const [activeTab, setActiveTab] = useState<"all" | "individual" | "programmes">("all");
+  const offerings = (initialOfferings || []).filter((o) => o.isPublished !== false);
+  const [activeCategory, setActiveCategory] = useState<string>("all");
 
-  const filteredOfferings = offerings.filter((item) => {
-    if (activeTab === "individual") return !item.isFlagshipProgramme;
-    if (activeTab === "programmes") return item.isFlagshipProgramme;
-    return true;
-  });
+  const categoryCounts = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of offerings) {
+      const cat = (item.category || "Uncategorized").trim();
+      counts.set(cat, (counts.get(cat) || 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [offerings]);
+
+  const filteredOfferings =
+    activeCategory === "all"
+      ? offerings
+      : offerings.filter((item) => (item.category || "Uncategorized").trim() === activeCategory);
 
   return (
     <section className="py-16 lg:py-24 bg-white border-b border-brand-gray">
@@ -31,45 +39,38 @@ export function FeaturedTherapies({ initialOfferings }: FeaturedTherapiesProps) 
               <span>Tailored Vision Care</span>
             </div>
             <h2 className="font-sora text-3xl sm:text-4xl font-bold text-brand-charcoal tracking-tight">
-              Featured Holistic Therapies
+              Our Services
             </h2>
             <p className="font-inter text-sm sm:text-base text-brand-secondary">
-              From focused 60-minute eye relaxation sessions to multi-day immersive vision camps in Pondicherry.
+              Explore our published vision care sessions, therapies, and programmes in Pondicherry.
             </p>
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex items-center gap-2 bg-brand-gray p-1.5 rounded-2xl self-start md:self-auto border border-brand-gray">
+          {/* Dynamic Category Filter Pills (empty categories hidden) */}
+          <div className="flex flex-wrap items-center gap-2 bg-brand-gray p-1.5 rounded-2xl self-start md:self-auto border border-brand-gray">
             <button
-              onClick={() => setActiveTab("all")}
+              onClick={() => setActiveCategory("all")}
               className={`px-4 py-2 text-xs font-sora font-semibold rounded-xl transition-all ${
-                activeTab === "all"
+                activeCategory === "all"
                   ? "bg-brand-purple text-white shadow-sm"
                   : "text-brand-secondary hover:text-brand-charcoal"
               }`}
             >
-              All Offerings ({offerings.length})
+              All Services ({offerings.length})
             </button>
-            <button
-              onClick={() => setActiveTab("individual")}
-              className={`px-4 py-2 text-xs font-sora font-semibold rounded-xl transition-all ${
-                activeTab === "individual"
-                  ? "bg-brand-purple text-white shadow-sm"
-                  : "text-brand-secondary hover:text-brand-charcoal"
-              }`}
-            >
-              1-on-1 Sessions
-            </button>
-            <button
-              onClick={() => setActiveTab("programmes")}
-              className={`px-4 py-2 text-xs font-sora font-semibold rounded-xl transition-all ${
-                activeTab === "programmes"
-                  ? "bg-brand-purple text-white shadow-sm"
-                  : "text-brand-secondary hover:text-brand-charcoal"
-              }`}
-            >
-              Flagship Retreats
-            </button>
+            {categoryCounts.map((cat) => (
+              <button
+                key={cat.name}
+                onClick={() => setActiveCategory(cat.name)}
+                className={`px-4 py-2 text-xs font-sora font-semibold rounded-xl transition-all ${
+                  activeCategory === cat.name
+                    ? "bg-brand-purple text-white shadow-sm"
+                    : "text-brand-secondary hover:text-brand-charcoal"
+                }`}
+              >
+                {cat.name} ({cat.count})
+              </button>
+            ))}
           </div>
         </div>
 
