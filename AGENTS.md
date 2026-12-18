@@ -16,14 +16,20 @@ This repository powers the production healthcare web platform for **AURO Perfect
 
 ## 1. Dependency Maintenance Policy
 
-- **Automated Monitoring**: `.github/dependabot.yml` checks npm dependencies and GitHub advisories daily and batches compatible non-security minor/patch updates cleanly. Major version bumps are ignored from auto-PRs until manually evaluated.
-- **CI Enforcement**: `.github/workflows/ci.yml` runs on every push/PR to `main`, and `.github/workflows/security-audit.yml` runs daily at `03:00 UTC`. Builds with unresolved `High` or `Critical` vulnerabilities are blocked unless an explicit, time-bounded written exception is documented and approved.
+- **Automated Monitoring**: `.github/dependabot.yml` checks npm dependencies and GitHub advisories daily, grouping `security-updates` (including `next` and `eslint-config-next`) separately from compatible non-security minor/patch updates. Major version bumps are ignored from auto-PRs until manually evaluated.
+- **Independent Multi-Source Security Scanning**: Because repository-level GitHub Security Advisories (such as the December 2026 Next.js advisories patched in `16.5.2`) can lag behind propagation into `npm audit`, **every change must pass BOTH `npm audit` AND `npm run security:check` (`node scripts/security/check-advisories.mjs`)**, which checks:
+  1. Direct `vercel/next.js` GitHub Security Advisories API against the locked `next` version.
+  2. `OSV.dev` batch vulnerability scan across every locked package in `package-lock.json`.
+  3. Hard minimum patched version floor (`next` and `eslint-config-next` `>= 16.5.2`).
+- **CI Enforcement**: `.github/workflows/ci.yml` runs on every push/PR to `main`, and `.github/workflows/security-audit.yml` runs daily at `03:00 UTC`. Builds with unresolved `High` or `Critical` vulnerabilities, advisory matches, or version-floor violations are blocked unless an explicit, time-bounded written exception is documented and approved.
+- **Hostinger Lockfile Deployment**: Hostinger deployments must build strictly from a CI-verified commit using `npm ci` (never `npm install`) against the committed `package-lock.json`.
 - **Safe Upgrade Rules**:
   1. Never run `npm audit fix --force`.
   2. Never suppress or ignore advisories simply to pass CI.
   3. Always verify direct and transitive consumers with `npm ls` and `npm explain` before applying minimal overrides or compatible minor/patch updates.
   4. Keep `package-lock.json` synchronized and always verify `postinstall` (`node scripts/patch-next-trace.js`) runs cleanly.
   5. Document any vulnerability that lacks an upstream compatible patch.
+  6. Never rely on Next.js Middleware/Proxy as the sole authorization boundary — always enforce auth/RBAC checks inside Route Handlers, Server Actions, and data access layers.
 
 ## 2. Hostinger Node.js & MySQL Deployment Compatibility Checklist
 
@@ -50,7 +56,7 @@ Preserve full compatibility with Hostinger Node.js hosting + MySQL while avoidin
 
 For every change:
 1. Check security, MySQL, and Hostinger compatibility impacts.
-2. Run `npm run typecheck`, `npx tsx scripts/tests/regression-suite.ts`, and `npm audit --audit-level=high`.
-3. Run one clean `npm run build` (`next build --webpack`) and smoke test `npm run start`.
+2. Run `npm run typecheck`, `npx tsx scripts/tests/regression-suite.ts`, `npm audit --audit-level=high`, and `npm run security:check`.
+3. Run one clean `npm run build` (`next build --webpack`) from the committed `package-lock.json` (`npm ci` when dependencies change) and smoke test `npm run start`.
 4. Commit and push verified code to `main`.
 5. **Never automatically deploy to Hostinger unless explicitly requested**, and never claim live server/DB outcomes from local-only mocks.

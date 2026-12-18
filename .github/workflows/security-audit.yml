@@ -23,7 +23,7 @@ jobs:
           node-version: "20"
           cache: "npm"
 
-      - name: Clean dependency install
+      - name: Clean dependency install from committed lockfile
         run: npm ci
 
       - name: Verify installed packages
@@ -33,3 +33,8 @@ jobs:
         run: |
           npm audit --omit=dev --audit-level=high
           npm audit --audit-level=high
+
+      - name: Run independent advisory & OSV scan
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/security/check-advisories.mjs

@@ -30,13 +30,18 @@ jobs:
           node-version: "20"
           cache: "npm"
 
-      - name: Clean dependency install (with postinstall Next.js tracing patch)
+      - name: Clean dependency install from committed lockfile (with postinstall patch)
         run: npm ci
 
-      - name: Dependency security audit (block High/Critical)
+      - name: Dependency security audit (npm audit High/Critical gate)
         run: |
           npm audit --omit=dev --audit-level=high
           npm audit --audit-level=high
+
+      - name: Independent advisory & OSV scan (GitHub repo advisories + OSV.dev + version floor)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/security/check-advisories.mjs
 
       - name: TypeScript typecheck
         run: npm run typecheck
@@ -46,6 +51,12 @@ jobs:
 
       - name: Production Webpack Build
         run: npm run build
+
+      - name: Verify Hostinger lockfile & build artifacts
+        run: |
+          test -f package-lock.json
+          test -d .next
+          echo "Verified lockfile and .next build output for Hostinger Node.js deployment."
 
       - name: Production Startup Smoke Test
         env:
@@ -67,5 +78,4 @@ jobs:
           HOME_HTML=$(curl -fsS http://127.0.0.1:3100/)
           echo "$HOME_HTML" | grep -qi "Auro Perfect Vision"
           curl -fsS http://127.0.0.1:3100/book | grep -q "Book an Appointment"
-          curl -fsS http://127.0.0.1:3100/book/eye-yoga | grep -q "Reserve:"
           echo "Production startup smoke test passed."

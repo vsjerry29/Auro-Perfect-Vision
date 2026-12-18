@@ -9,6 +9,12 @@ updates:
       - "dependencies"
       - "security"
     groups:
+      security-patches:
+        applies-to: "security-updates"
+        patterns:
+          - "next"
+          - "eslint-config-next"
+          - "*"
       compatible-non-security:
         applies-to: "version-updates"
         update-types:
