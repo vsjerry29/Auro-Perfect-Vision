@@ -1,6 +1,13 @@
 export type OfferingFormat = 'individual' | 'group';
 export type OfferingDelivery = 'online' | 'onsite' | 'hybrid';
-export type OfferingCategory = 'eye-yoga' | 'stress-relief' | 'specialized-therapy' | 'vision-skills' | 'programmes';
+export type OfferingCategory =
+  | 'Uncategorized'
+  | 'eye-yoga'
+  | 'stress-relief'
+  | 'specialized-therapy'
+  | 'vision-skills'
+  | 'programmes'
+  | (string & {});
 
 export interface PriceConfig {
   inr: number;
@@ -311,6 +318,11 @@ export interface HeroCarouselSlide {
   active: boolean;
 }
 
+export interface PerspectiveFeature {
+  title: string;
+  description: string;
+}
+
 export interface SiteContent {
   heroHeadline: string;
   heroSubtitle: string;
@@ -333,6 +345,30 @@ export interface SiteContent {
   heroCtaLabel?: string;
   heroSecondaryCtaLabel?: string;
   secondaryCtaLink?: string;
+  // Featured Service homepage section
+  featuredServiceVisible?: boolean;
+  featuredServiceId?: string;
+  featuredServiceBadge?: string;
+  featuredServiceHeading?: string;
+  featuredServiceDescription?: string;
+  featuredServiceImageUrl?: string;
+  featuredServiceImageAlt?: string;
+  featuredServiceLocation?: string;
+  featuredServiceHighlights?: string[];
+  featuredServicePrimaryLabel?: string;
+  featuredServicePrimaryLink?: string;
+  featuredServiceSecondaryLabel?: string;
+  featuredServiceSecondaryLink?: string;
+  // Eye Care & Clarity (Methodology Perspective) homepage section
+  perspectiveVisible?: boolean;
+  perspectiveBadge?: string;
+  perspectiveHeading?: string;
+  perspectiveDescription?: string;
+  perspectiveImageUrl?: string;
+  perspectiveImageAlt?: string;
+  perspectiveFeatures?: PerspectiveFeature[];
+  perspectiveCtaText?: string;
+  perspectiveCtaLink?: string;
   updatedAt: string;
 }
 

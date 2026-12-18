@@ -197,22 +197,28 @@ export function SiteHeader() {
                     </span>
                   </div>
                   <div className="space-y-1">
-                    {featuredTherapiesList.map((t) => (
-                      <Link
-                        key={t.slug}
-                        href={`/therapies/${t.slug}`}
-                        onClick={() => setTherapiesDropdown(false)}
-                        className="p-2.5 rounded-xl hover:bg-brand-lavender/60 transition-colors block group"
-                      >
-                        <div className="text-xs font-sora font-semibold text-brand-charcoal group-hover:text-brand-purple flex items-center justify-between">
-                          <span>{t.title}</span>
-                          <ArrowRight className="w-3 h-3 text-brand-purple opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </div>
-                        <div className="text-[11px] text-brand-secondary mt-0.5 line-clamp-1 font-inter">
-                          {t.desc}
-                        </div>
-                      </Link>
-                    ))}
+                    {featuredTherapiesList.length === 0 ? (
+                      <div className="p-3 text-xs text-brand-secondary text-center font-inter">
+                        No published services available right now.
+                      </div>
+                    ) : (
+                      featuredTherapiesList.map((t) => (
+                        <Link
+                          key={t.slug}
+                          href={`/therapies/${t.slug}`}
+                          onClick={() => setTherapiesDropdown(false)}
+                          className="p-2.5 rounded-xl hover:bg-brand-lavender/60 transition-colors block group"
+                        >
+                          <div className="text-xs font-sora font-semibold text-brand-charcoal group-hover:text-brand-purple flex items-center justify-between">
+                            <span>{t.title}</span>
+                            <ArrowRight className="w-3 h-3 text-brand-purple opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </div>
+                          <div className="text-[11px] text-brand-secondary mt-0.5 line-clamp-1 font-inter">
+                            {t.desc}
+                          </div>
+                        </Link>
+                      ))
+                    )}
                   </div>
                   <div className="mt-2 pt-2 border-t border-brand-gray/80 px-2 flex justify-between items-center text-xs">
                     <Link
@@ -301,7 +307,7 @@ export function SiteHeader() {
               >
                 <span>Our Services</span>
                 <span className="text-[10px] font-mono bg-brand-purple text-white px-2 py-0.5 rounded-full">
-                  6 Services
+                  {publishedServices.length} {publishedServices.length === 1 ? "Service" : "Services"}
                 </span>
               </Link>
 

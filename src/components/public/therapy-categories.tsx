@@ -4,14 +4,35 @@ import React from "react";
 import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { useDemoStore } from "@/lib/store";
-import type { Offering } from "@/lib/types";
+import type { Offering, ServiceCategory } from "@/lib/types";
 
-export function TherapyCategories({ initialOfferings }: { initialOfferings?: Offering[] }) {
-  const { offerings: storeOfferings } = useDemoStore();
-  const source =
-    storeOfferings && storeOfferings.length > 0 ? storeOfferings : initialOfferings || [];
+export function TherapyCategories({
+  initialOfferings,
+  initialCategories,
+}: {
+  initialOfferings?: Offering[];
+  initialCategories?: ServiceCategory[];
+}) {
+  const { offerings: storeOfferings, categories: storeCategories } = useDemoStore();
+  const source = Array.isArray(initialOfferings) ? initialOfferings : storeOfferings;
+  const categories =
+    Array.isArray(initialCategories) && initialCategories.length > 0
+      ? initialCategories
+      : storeCategories;
+
+  const orderIndexByCat = new Map<string, number>();
+  categories.forEach((c, idx) => {
+    orderIndexByCat.set(c.name.trim().toLowerCase(), idx);
+  });
+
   const published = source
     .filter((o) => o.isPublished !== false)
+    .slice()
+    .sort((a, b) => {
+      const aIdx = orderIndexByCat.get((a.category || "Uncategorized").trim().toLowerCase()) ?? 9999;
+      const bIdx = orderIndexByCat.get((b.category || "Uncategorized").trim().toLowerCase()) ?? 9999;
+      return aIdx - bIdx;
+    })
     .slice(0, 6);
 
   if (published.length === 0) return null;

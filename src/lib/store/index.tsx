@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import {
   Offering,
+  ServiceCategory,
   Therapist,
   RecurringScheduleDay,
   LeaveException,
@@ -14,9 +15,9 @@ import {
   PaymentMethod,
 } from "../types";
 import {
+  DEFAULT_WEEKLY_SCHEDULE,
   INITIAL_OFFERINGS,
   INITIAL_THERAPISTS,
-  DEFAULT_WEEKLY_SCHEDULE,
   INITIAL_LEAVE_EXCEPTIONS,
   INITIAL_INTAKE_TEMPLATES,
   INITIAL_BOOKINGS,
@@ -27,12 +28,15 @@ import { generateCandidateSlotsForDay } from "../utils/schedule-slots";
 
 interface DemoStoreContextType {
   offerings: Offering[];
+  categories: ServiceCategory[];
   therapists: Therapist[];
   weeklySchedule: RecurringScheduleDay[];
   leaveExceptions: LeaveException[];
   intakeTemplates: IntakeTemplate[];
   bookings: Booking[];
   blogs: BlogPost[];
+  isLoaded: boolean;
+  loadError: string | null;
 
   // Offerings actions
   addOffering: (offering: Omit<Offering, "id">) => void;
@@ -91,34 +95,40 @@ const DemoStoreContext = createContext<DemoStoreContextType | undefined>(undefin
 const STORAGE_KEY = "auro_perfect_vision_demo_store_v1";
 
 export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
-  const [offerings, setOfferings] = useState<Offering[]>(INITIAL_OFFERINGS);
-  const [therapists, setTherapists] = useState<Therapist[]>(INITIAL_THERAPISTS);
+  const [offerings, setOfferings] = useState<Offering[]>([]);
+  const [categories, setCategories] = useState<ServiceCategory[]>([]);
+  const [therapists, setTherapists] = useState<Therapist[]>([]);
   const [weeklySchedule, setWeeklySchedule] = useState<RecurringScheduleDay[]>(DEFAULT_WEEKLY_SCHEDULE);
   const [therapistSchedules, setTherapistSchedules] = useState<Record<string, RecurringScheduleDay[]>>({});
-  const [leaveExceptions, setLeaveExceptions] = useState<LeaveException[]>(INITIAL_LEAVE_EXCEPTIONS);
-  const [intakeTemplates, setIntakeTemplates] = useState<IntakeTemplate[]>(INITIAL_INTAKE_TEMPLATES);
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
+  const [leaveExceptions, setLeaveExceptions] = useState<LeaveException[]>([]);
+  const [intakeTemplates, setIntakeTemplates] = useState<IntakeTemplate[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
   const [occupiedSlots, setOccupiedSlots] = useState<
     Array<{ therapistId: string; date: string; timeSlot: string }>
   >([]);
-  const [blogs, setBlogs] = useState<BlogPost[]>(INITIAL_BLOGS);
+  const [blogs, setBlogs] = useState<BlogPost[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const syncFromServer = async () => {
     try {
+      setLoadError(null);
       const res = await fetch("/api/public/content", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.offerings) && data.offerings.length > 0) {
+        if (Array.isArray(data.offerings)) {
           setOfferings(data.offerings);
         }
-        if (Array.isArray(data.therapists) && data.therapists.length > 0) {
+        if (Array.isArray(data.categories)) {
+          setCategories(data.categories);
+        }
+        if (Array.isArray(data.therapists)) {
           setTherapists(data.therapists);
         }
-        if (Array.isArray(data.blogs) && data.blogs.length > 0) {
+        if (Array.isArray(data.blogs)) {
           setBlogs(data.blogs);
         }
-        if (Array.isArray(data.intakeTemplates) && data.intakeTemplates.length > 0) {
+        if (Array.isArray(data.intakeTemplates)) {
           setIntakeTemplates(data.intakeTemplates);
         }
         if (Array.isArray(data.weeklySchedule) && data.weeklySchedule.length > 0) {
@@ -133,9 +143,12 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         if (Array.isArray(data.bookedSlots)) {
           setOccupiedSlots(data.bookedSlots);
         }
+      } else {
+        setLoadError("Unable to load live clinic catalogue right now.");
       }
     } catch (err) {
       console.warn("Could not sync public content from server:", err);
+      setLoadError("Unable to reach the server to load live clinic data.");
     }
     setIsLoaded(true);
   };
@@ -459,12 +472,15 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     <DemoStoreContext.Provider
       value={{
         offerings,
+        categories,
         therapists,
         weeklySchedule,
         leaveExceptions,
         intakeTemplates,
         bookings,
         blogs,
+        isLoaded,
+        loadError,
         addOffering,
         updateOffering,
         deleteOffering,

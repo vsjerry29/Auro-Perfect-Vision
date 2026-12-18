@@ -172,7 +172,7 @@ export default function AdminOfferingsPage() {
 
   // Editor Advanced State (Collapsed by default)
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [category, setCategory] = useState<OfferingCategory>("eye-yoga");
+  const [category, setCategory] = useState<OfferingCategory>("Uncategorized");
   const [fullDescription, setFullDescription] = useState("");
   const [maxCapacity, setMaxCapacity] = useState(1);
   const [isFlagshipProgramme, setIsFlagshipProgramme] = useState(false);
@@ -228,7 +228,7 @@ export default function AdminOfferingsPage() {
     setImageUrl("https://images.unsplash.com/photo-1545205597-3d9d02c29597?auto=format&fit=crop&w=1200&q=80");
     setIsPublished(true); // default to publish or draft
     setShowAdvanced(false);
-    setCategory("eye-yoga");
+    setCategory(categories[0]?.name || "Uncategorized");
     setFullDescription("");
     setMaxCapacity(1);
     setIsFlagshipProgramme(false);
@@ -416,6 +416,27 @@ export default function AdminOfferingsPage() {
     }
   };
 
+  // Delete handler
+  const handleDeleteOffering = async (offering: Offering) => {
+    if (!confirm(`Delete "${offering.title}"? It will be moved to Trash and hidden from the public site.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/offerings?id=${encodeURIComponent(offering.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(`Deleted "${offering.title}" (moved to Trash).`);
+        fetchOfferings();
+      } else {
+        alert(data.error || "Failed to delete therapy");
+      }
+    } catch {
+      alert("Network error deleting therapy");
+    }
+  };
+
   // Filtered offerings list
   const filtered = offerings.filter((o) => {
     const matchesSearch =
@@ -511,12 +532,17 @@ export default function AdminOfferingsPage() {
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="px-3 py-2 text-xs rounded-xl border border-ink-border bg-canvas-light text-ink focus:outline-none focus:ring-1 focus:ring-plum"
           >
-            <option value="all">All Categories</option>
-            <option value="eye-yoga">Eye Yoga</option>
-            <option value="stress-relief">Stress Relief</option>
-            <option value="specialized-therapy">Specialized Therapy</option>
-            <option value="vision-skills">Vision Skills</option>
-            <option value="programmes">Flagship Programmes</option>
+            <option value="all">All Categories ({offerings.length})</option>
+            {categories.map((cat) => {
+              const count = offerings.filter(
+                (o) => (o.category || "Uncategorized").toLowerCase() === cat.name.toLowerCase()
+              ).length;
+              return (
+                <option key={cat.id} value={cat.name}>
+                  {cat.name} ({count})
+                </option>
+              );
+            })}
           </select>
         </div>
       </div>
@@ -613,6 +639,16 @@ export default function AdminOfferingsPage() {
                   >
                     <Copy className="w-3 h-3" />
                     <span>Copy</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteOffering(offering)}
+                    className="text-rose-600 hover:text-rose-700 flex items-center gap-1"
+                    title="Delete service (move to Trash)"
+                  >
+                    <Archive className="w-3 h-3" />
+                    <span>Delete</span>
                   </button>
                 </div>
 
@@ -1040,7 +1076,10 @@ export default function AdminOfferingsPage() {
                   const assignedCount = offerings.filter(
                     (o) => (o.category || "Uncategorized").toLowerCase() === cat.name.toLowerCase()
                   ).length;
-                  const isUncategorized = cat.name.toLowerCase() === "uncategorized";
+                  const isUncategorized =
+                    cat.id === "cat-uncategorized" ||
+                    cat.slug.toLowerCase() === "uncategorized" ||
+                    cat.name.toLowerCase() === "uncategorized";
                   const otherCats = categories.filter((c) => c.id !== cat.id);
                   return (
                     <div

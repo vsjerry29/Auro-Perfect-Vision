@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { useDemoStore } from "@/lib/store";
-import { Offering } from "@/lib/types";
+import { Offering, ServiceCategory } from "@/lib/types";
 import { SafeImage } from "@/components/ui/safe-image";
 import { formatCurrency } from "@/lib/utils";
 import {
@@ -22,31 +22,72 @@ import {
 
 interface TherapiesCatalogueViewProps {
   initialOfferings?: Offering[];
+  initialCategories?: ServiceCategory[];
 }
 
-export function TherapiesCatalogueView({ initialOfferings }: TherapiesCatalogueViewProps) {
-  const { offerings: storeOfferings } = useDemoStore();
-  const offerings = initialOfferings && initialOfferings.length > 0 ? initialOfferings : storeOfferings;
+export function TherapiesCatalogueView({
+  initialOfferings,
+  initialCategories,
+}: TherapiesCatalogueViewProps) {
+  const { offerings: storeOfferings, categories: storeCategories, isLoaded, loadError } = useDemoStore();
+  const hasServerOfferings = Array.isArray(initialOfferings);
+  const offerings = (hasServerOfferings ? initialOfferings : storeOfferings).filter(
+    (o) => o.isPublished !== false
+  );
+  const rawCategories =
+    Array.isArray(initialCategories) && initialCategories.length > 0
+      ? initialCategories
+      : storeCategories;
 
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedDelivery, setSelectedDelivery] = useState<string>("all");
   const [selectedFormat, setSelectedFormat] = useState<string>("all");
 
-  const categories = [
-    { id: "all", label: "All Therapies" },
-    { id: "natural_vision_improvement", label: "Eye Yoga & Bates" },
-    { id: "digital_eye_strain", label: "Digital Screen Relief" },
-    { id: "children_vision_habits", label: "Pediatric Vision" },
-    { id: "photobiomodulation", label: "Red Light & Tech" },
-    { id: "residential_retreat", label: "Wellness Retreats" },
-  ];
+  // Build ordered category list showing ONLY categories that have published services
+  const categories = useMemo(() => {
+    const countsByLower = new Map<string, { label: string; count: number }>();
+    for (const o of offerings) {
+      const label = (o.category || "Uncategorized").trim() || "Uncategorized";
+      const key = label.toLowerCase();
+      const existing = countsByLower.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        countsByLower.set(key, { label, count: 1 });
+      }
+    }
+
+    const ordered: Array<{ id: string; label: string; count: number }> = [
+      { id: "all", label: "All Services", count: offerings.length },
+    ];
+    const usedKeys = new Set<string>();
+
+    // First respect saved category ordering from MySQL
+    for (const cat of rawCategories) {
+      const key = cat.name.trim().toLowerCase();
+      const entry = countsByLower.get(key);
+      if (entry && entry.count > 0 && !usedKeys.has(key)) {
+        ordered.push({ id: cat.name, label: cat.name, count: entry.count });
+        usedKeys.add(key);
+      }
+    }
+
+    // Include any published service category not yet present in rawCategories
+    for (const [key, entry] of countsByLower.entries()) {
+      if (!usedKeys.has(key) && entry.count > 0) {
+        ordered.push({ id: entry.label, label: entry.label, count: entry.count });
+      }
+    }
+
+    return ordered;
+  }, [offerings, rawCategories]);
 
   const filtered = useMemo(() => {
     return offerings.filter((item) => {
       const matchesSearch =
         item.title.toLowerCase().includes(search.toLowerCase()) ||
-        item.shortDescription.toLowerCase().includes(search.toLowerCase());
+        (item.shortDescription || "").toLowerCase().includes(search.toLowerCase());
 
       const matchesFormat =
         selectedFormat === "all" || item.format === selectedFormat;
@@ -54,8 +95,9 @@ export function TherapiesCatalogueView({ initialOfferings }: TherapiesCatalogueV
       const matchesDelivery =
         selectedDelivery === "all" || item.delivery === selectedDelivery || item.delivery === "hybrid";
 
+      const itemCat = (item.category || "Uncategorized").trim().toLowerCase();
       const matchesCategory =
-        selectedCategory === "all" || item.category === selectedCategory;
+        selectedCategory === "all" || itemCat === selectedCategory.trim().toLowerCase();
 
       return matchesSearch && matchesFormat && matchesDelivery && matchesCategory;
     });
@@ -92,12 +134,10 @@ export function TherapiesCatalogueView({ initialOfferings }: TherapiesCatalogueV
 
       {/* Filter and Control Bar */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
-        {/* Category Pills (Lenskart Inspired) */}
+        {/* Category Pills (dynamic from MySQL, ordered by sort_order, empty hidden) */}
         <div className="flex items-center gap-2 overflow-x-auto pb-4 no-scrollbar">
           {categories.map((cat) => {
-            const count = cat.id === "all" 
-              ? offerings.length 
-              : offerings.filter(o => o.category === cat.id).length;
+            const count = cat.count;
             const isActive = selectedCategory === cat.id;
 
             return (
@@ -188,7 +228,30 @@ export function TherapiesCatalogueView({ initialOfferings }: TherapiesCatalogueV
 
       {/* Catalogue Cards Grid */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
-        {filtered.length === 0 ? (
+        {!hasServerOfferings && loadError && offerings.length === 0 ? (
+          <div className="bg-white rounded-3xl border border-rose-200 p-12 text-center max-w-lg mx-auto space-y-4 my-8">
+            <h3 className="font-sora text-lg font-bold text-rose-700">Unable to load services</h3>
+            <p className="font-inter text-xs text-brand-secondary leading-relaxed">
+              {loadError} Please refresh the page or try again shortly.
+            </p>
+          </div>
+        ) : offerings.length === 0 && (hasServerOfferings || isLoaded) ? (
+          <div className="bg-white rounded-3xl border border-dashed border-brand-gray p-12 text-center max-w-lg mx-auto space-y-4 my-8">
+            <div className="w-12 h-12 rounded-full bg-brand-lavender text-brand-purple flex items-center justify-center mx-auto">
+              <Filter className="w-6 h-6" />
+            </div>
+            <h3 className="font-sora text-lg font-bold text-brand-charcoal">No services currently published</h3>
+            <p className="font-inter text-xs text-brand-secondary leading-relaxed">
+              Our services catalogue is being updated. Please check back soon or contact our desk in Pondicherry to schedule a consultation.
+            </p>
+            <Link
+              href="/book"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-orange text-white text-xs font-sora font-semibold hover:bg-brand-orangeHover transition-colors"
+            >
+              Book General Appointment
+            </Link>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="bg-white rounded-3xl border border-dashed border-brand-gray p-12 text-center max-w-lg mx-auto space-y-4 my-8">
             <div className="w-12 h-12 rounded-full bg-brand-lavender text-brand-purple flex items-center justify-center mx-auto">
               <Filter className="w-6 h-6" />

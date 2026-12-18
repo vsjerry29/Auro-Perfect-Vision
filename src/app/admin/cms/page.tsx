@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { BlogPost, HeroCarouselSlide, SiteContent } from "@/lib/types";
+import { BlogPost, HeroCarouselSlide, Offering, SiteContent } from "@/lib/types";
 import { DEFAULT_HERO_CAROUSEL_SLIDES } from "@/lib/demo-data";
 import { CmsRevision } from "@/lib/types/crm";
+import {
+  FeaturedServiceCmsEditor,
+  EyeCareClarityCmsEditor,
+} from "@/components/admin/homepage-cms-sections";
 import {
   Edit2,
   Plus,
@@ -73,6 +77,7 @@ export default function AdminCmsPage() {
 
   // Blog State
   const [blogs, setBlogs] = useState<BlogPost[]>([]);
+  const [offerings, setOfferings] = useState<Offering[]>([]);
   const [blogsLoading, setBlogsLoading] = useState(true);
   const [blogModalOpen, setBlogModalOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
@@ -122,6 +127,12 @@ export default function AdminCmsPage() {
   useEffect(() => {
     fetchSiteContent();
     fetchBlogs();
+    fetch("/api/admin/offerings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.offerings)) setOfferings(d.offerings);
+      })
+      .catch(() => {});
     fetch("/api/admin/drafts?entityType=cms_site&entityId=site_content")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -950,6 +961,29 @@ export default function AdminCmsPage() {
                   </Button>
                 </div>
               </div>
+
+              {/* SECTION C: FEATURED SERVICE */}
+              <FeaturedServiceCmsEditor
+                siteContent={siteContent}
+                setSiteContent={setSiteContent}
+                offerings={offerings}
+                savingContent={savingContent}
+                savingDraft={savingDraft}
+                onSaveDraft={handleSaveCmsDraft}
+                onPublish={() => handleSaveSiteContent()}
+                showToast={showToast}
+              />
+
+              {/* SECTION D: EYE CARE & CLARITY */}
+              <EyeCareClarityCmsEditor
+                siteContent={siteContent}
+                setSiteContent={setSiteContent}
+                savingContent={savingContent}
+                savingDraft={savingDraft}
+                onSaveDraft={handleSaveCmsDraft}
+                onPublish={() => handleSaveSiteContent()}
+                showToast={showToast}
+              />
             </div>
           )}
         </div>

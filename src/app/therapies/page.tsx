@@ -1,11 +1,19 @@
 import React from "react";
-import { getEffectiveOfferings } from "@/lib/server/cms";
+import { getEffectiveOfferings, getEffectiveServiceCategories } from "@/lib/server/cms";
 import { TherapiesCatalogueView } from "@/components/therapies/therapies-catalogue-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function TherapiesCataloguePage() {
-  const publishedOfferings = await getEffectiveOfferings(false); // strictly published only
+  const [publishedOfferings, allCategories] = await Promise.all([
+    getEffectiveOfferings(false), // strictly published only
+    getEffectiveServiceCategories(),
+  ]);
 
-  return <TherapiesCatalogueView initialOfferings={publishedOfferings} />;
+  return (
+    <TherapiesCatalogueView
+      initialOfferings={publishedOfferings}
+      initialCategories={allCategories}
+    />
+  );
 }

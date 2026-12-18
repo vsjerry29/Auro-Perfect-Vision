@@ -12,6 +12,7 @@ import { FinalCtaBanner } from "@/components/public/final-cta-banner";
 import {
   getEffectiveSiteContent,
   getEffectiveOfferings,
+  getEffectiveServiceCategories,
   getEffectiveTherapists,
   getEffectiveBlogPosts,
 } from "@/lib/server/cms";
@@ -19,9 +20,10 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [siteContent, offerings, therapists, blogs] = await Promise.all([
+  const [siteContent, offerings, categories, therapists, blogs] = await Promise.all([
     getEffectiveSiteContent(),
     getEffectiveOfferings(false),
+    getEffectiveServiceCategories(),
     getEffectiveTherapists(false),
     getEffectiveBlogPosts(false),
   ]);
@@ -32,13 +34,13 @@ export default async function HomePage() {
       <Hero siteContent={siteContent} />
 
       {/* 2. Quick Therapy Discovery Rail (Lenskart-style circular photo categories) */}
-      <TherapyCategories initialOfferings={offerings} />
+      <TherapyCategories initialOfferings={offerings} initialCategories={categories} />
 
       {/* 3. Why Choose Us */}
       <WhyChooseUs />
 
       {/* 4. Featured Therapies Grid */}
-      <FeaturedTherapies initialOfferings={offerings} />
+      <FeaturedTherapies initialOfferings={offerings} initialCategories={categories} />
 
       {/* 5. A Different Perspective (Integrative Vision Therapy Methodology) */}
       <MethodologyPerspective siteContent={siteContent} />

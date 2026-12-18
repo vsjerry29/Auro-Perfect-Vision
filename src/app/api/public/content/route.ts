@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getEffectiveOfferings,
+  getEffectiveServiceCategories,
   getEffectiveTherapists,
   getEffectiveBlogPosts,
   getEffectiveSiteContent,
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const [
     offerings,
+    categories,
     therapists,
     blogs,
     siteContent,
@@ -25,6 +27,7 @@ export async function GET() {
     allBookings,
   ] = await Promise.all([
     getEffectiveOfferings(false),
+    getEffectiveServiceCategories(),
     getEffectiveTherapists(false),
     getEffectiveBlogPosts(false),
     getEffectiveSiteContent(),
@@ -47,8 +50,21 @@ export async function GET() {
     therapists.map((t) => t.id)
   );
 
+  // Only expose categories that actually have at least one published service, preserving sort_order
+  const publishedCountByCat = new Map<string, number>();
+  for (const o of offerings) {
+    if (o.isPublished === false) continue;
+    const key = (o.category || "Uncategorized").trim().toLowerCase();
+    publishedCountByCat.set(key, (publishedCountByCat.get(key) || 0) + 1);
+  }
+  const activeCategories = categories.filter(
+    (c) => (publishedCountByCat.get(c.name.trim().toLowerCase()) || 0) > 0
+  );
+
   return NextResponse.json({
     offerings,
+    categories: activeCategories,
+    allCategories: categories,
     therapists,
     blogs,
     siteContent,

@@ -14,6 +14,7 @@ import {
   AuditLogEntry,
   HeroCarouselSlide,
   SiteContent,
+  ServiceCategory,
 } from "@/lib/types";
 import {
   INITIAL_OFFERINGS,
@@ -26,9 +27,107 @@ import {
   DEFAULT_HERO_CAROUSEL_SLIDES,
 } from "@/lib/demo-data";
 
-import { isMySQLConfigured } from "./mysql";
+import { isMySQLConfigured, query, execute } from "./mysql";
+import { initMySQLSchema } from "./mysql-schema";
 import { isTestMode } from "./storage-engine";
 import * as db from "./mysql-db";
+
+export const UNCATEGORIZED_CATEGORY_ID = "cat-uncategorized";
+export const UNCATEGORIZED_CATEGORY_NAME = "Uncategorized";
+export const UNCATEGORIZED_CATEGORY_SLUG = "uncategorized";
+
+export function isUncategorizedCategory(cat?: Partial<ServiceCategory> | string | null): boolean {
+  if (!cat) return false;
+  if (typeof cat === "string") {
+    return cat.trim().toLowerCase() === "uncategorized";
+  }
+  return (
+    cat.id === UNCATEGORIZED_CATEGORY_ID ||
+    (cat.slug || "").trim().toLowerCase() === UNCATEGORIZED_CATEGORY_SLUG ||
+    (cat.name || "").trim().toLowerCase() === "uncategorized"
+  );
+}
+
+const globalCategoriesForCms = globalThis as typeof globalThis & {
+  __apvServiceCategories?: ServiceCategory[];
+};
+
+export function getMemoryServiceCategories(): ServiceCategory[] {
+  if (!globalCategoriesForCms.__apvServiceCategories) {
+    globalCategoriesForCms.__apvServiceCategories = [];
+  }
+  if (!globalCategoriesForCms.__apvServiceCategories.some((c) => isUncategorizedCategory(c))) {
+    globalCategoriesForCms.__apvServiceCategories.push({
+      id: UNCATEGORIZED_CATEGORY_ID,
+      name: UNCATEGORIZED_CATEGORY_NAME,
+      slug: UNCATEGORIZED_CATEGORY_SLUG,
+      sortOrder: 999,
+    });
+  }
+  return globalCategoriesForCms.__apvServiceCategories;
+}
+
+export async function ensureUncategorizedCategory(): Promise<ServiceCategory> {
+  if (isMySQLConfigured()) {
+    await initMySQLSchema();
+    const existing = await query<any>(
+      "SELECT id, name, slug, sort_order, created_at, updated_at FROM service_categories WHERE LOWER(name) = 'uncategorized' OR slug = 'uncategorized' OR id = ? LIMIT 1",
+      [UNCATEGORIZED_CATEGORY_ID]
+    );
+    if (existing.length > 0) {
+      const r = existing[0];
+      return {
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        sortOrder: Number(r.sort_order) || 0,
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : undefined,
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : undefined,
+      };
+    }
+    const maxOrderRows = await query<any>("SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM service_categories");
+    const nextOrder = Number(maxOrderRows[0]?.max_order ?? -1) + 1;
+    await execute(
+      "INSERT IGNORE INTO service_categories (id, name, slug, sort_order) VALUES (?, ?, ?, ?)",
+      [UNCATEGORIZED_CATEGORY_ID, UNCATEGORIZED_CATEGORY_NAME, UNCATEGORIZED_CATEGORY_SLUG, nextOrder]
+    );
+    return {
+      id: UNCATEGORIZED_CATEGORY_ID,
+      name: UNCATEGORIZED_CATEGORY_NAME,
+      slug: UNCATEGORIZED_CATEGORY_SLUG,
+      sortOrder: nextOrder,
+    };
+  }
+  const mem = getMemoryServiceCategories();
+  return mem.find((c) => isUncategorizedCategory(c))!;
+}
+
+export async function getEffectiveServiceCategories(): Promise<ServiceCategory[]> {
+  if (isMySQLConfigured()) {
+    try {
+      await ensureUncategorizedCategory();
+      const rows = await query<any>(
+        "SELECT id, name, slug, sort_order, created_at, updated_at FROM service_categories ORDER BY sort_order ASC, name ASC"
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        sortOrder: Number(r.sort_order) || 0,
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : undefined,
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : undefined,
+      }));
+    } catch (err: any) {
+      console.warn("[getEffectiveServiceCategories MySQL Notice]:", err.message);
+      if (process.env.NODE_ENV === "production") {
+        return [];
+      }
+    }
+  }
+  return [...getMemoryServiceCategories()].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+  );
+}
 
 const globalForCms = globalThis as unknown as {
   __apvCmsMemoryStore?: Map<string, any>;
@@ -209,7 +308,7 @@ export function saveOffering(offeringData: Partial<Offering> & { title: string }
     id,
     slug,
     title: offeringData.title,
-    category: offeringData.category || "eye-yoga",
+    category: offeringData.category || UNCATEGORIZED_CATEGORY_NAME,
     shortDescription: offeringData.shortDescription || "",
     fullDescription: offeringData.fullDescription || offeringData.shortDescription || "",
     durationMinutes: offeringData.durationMinutes || 60,
@@ -547,9 +646,7 @@ export async function getEffectiveOfferings(includeDrafts = true): Promise<Offer
       return dbOfferings;
     } catch (err: any) {
       console.warn("[getEffectiveOfferings MySQL Notice]:", err.message);
-      if (process.env.NODE_ENV === "production") {
-        return [];
-      }
+      return [];
     }
   }
   return getAllOfferings(includeDrafts);
@@ -570,8 +667,10 @@ export async function getEffectiveOfferingBySlug(slug: string): Promise<Offering
         const aliased = await db.dbGetOfferingBySlug(slugAliases[slug]);
         if (aliased) return aliased;
       }
+      return undefined;
     } catch (err: any) {
       console.warn("[getEffectiveOfferingBySlug MySQL Notice]:", err.message);
+      return undefined;
     }
   }
   return getOfferingBySlug(slug);
@@ -581,9 +680,10 @@ export async function getEffectiveOfferingById(id: string): Promise<Offering | u
   if (isMySQLConfigured()) {
     try {
       const direct = await db.dbGetOfferingById(id);
-      if (direct) return direct;
+      return direct || undefined;
     } catch (err: any) {
       console.warn("[getEffectiveOfferingById MySQL Notice]:", err.message);
+      return undefined;
     }
   }
   return getAllOfferings(true).find((o) => o.id === id);
@@ -1213,7 +1313,7 @@ function buildNewOfferingRecord(
     id,
     slug,
     title: offeringData.title,
-    category: offeringData.category || "eye-yoga",
+    category: offeringData.category || UNCATEGORIZED_CATEGORY_NAME,
     shortDescription: offeringData.shortDescription || "",
     fullDescription: offeringData.fullDescription || offeringData.shortDescription || "",
     durationMinutes: offeringData.durationMinutes || 60,

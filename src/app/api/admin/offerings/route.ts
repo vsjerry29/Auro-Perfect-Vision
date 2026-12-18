@@ -6,15 +6,41 @@ import {
   saveEffectiveOffering,
   duplicateEffectiveOffering,
   deleteEffectiveOffering,
+  getEffectiveServiceCategories,
+  ensureUncategorizedCategory,
+  UNCATEGORIZED_CATEGORY_NAME,
   logEffectiveAuditEvent,
 } from "@/lib/server/cms";
 import { moveRecordToTrash } from "@/lib/server/admin-recovery";
+
+async function resolveValidCategory(rawCategory: unknown): Promise<{ ok: true; category: string } | { ok: false; error: string }> {
+  await ensureUncategorizedCategory();
+  const categories = await getEffectiveServiceCategories();
+  const trimmed = typeof rawCategory === "string" ? rawCategory.trim() : "";
+  if (!trimmed) {
+    return { ok: true, category: UNCATEGORIZED_CATEGORY_NAME };
+  }
+  const match = categories.find(
+    (c) =>
+      c.name.trim().toLowerCase() === trimmed.toLowerCase() ||
+      c.slug.trim().toLowerCase() === trimmed.toLowerCase() ||
+      c.id === trimmed
+  );
+  if (!match) {
+    return { ok: false, error: `Invalid or unknown category "${trimmed}". Please select an existing category.` };
+  }
+  return { ok: true, category: match.name };
+}
 
 function revalidateServicePages(slug?: string) {
   try {
     revalidatePath("/", "page");
     revalidatePath("/therapies", "page");
-    if (slug) revalidatePath(`/therapies/${slug}`, "page");
+    revalidatePath("/book", "page");
+    if (slug) {
+      revalidatePath(`/therapies/${slug}`, "page");
+      revalidatePath(`/book/${slug}`, "page");
+    }
   } catch {}
 }
 
@@ -58,7 +84,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });
     }
 
-    const saved = await saveEffectiveOffering(offeringData);
+    const catCheck = await resolveValidCategory(offeringData.category);
+    if (!catCheck.ok) {
+      return NextResponse.json({ error: catCheck.error }, { status: 400 });
+    }
+
+    const saved = await saveEffectiveOffering({ ...offeringData, category: catCheck.category });
     await logEffectiveAuditEvent({
       staffId: session.userId,
       staffEmail: session.email,
@@ -91,7 +122,12 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "ID and Title are required" }, { status: 400 });
     }
 
-    const updated = await saveEffectiveOffering(body);
+    const catCheck = await resolveValidCategory(body.category);
+    if (!catCheck.ok) {
+      return NextResponse.json({ error: catCheck.error }, { status: 400 });
+    }
+
+    const updated = await saveEffectiveOffering({ ...body, category: catCheck.category });
     await logEffectiveAuditEvent({
       staffId: session.userId,
       staffEmail: session.email,

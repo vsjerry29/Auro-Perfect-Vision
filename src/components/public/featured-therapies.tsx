@@ -3,30 +3,74 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Clock, MapPin, Globe, Users, User, ArrowRight, Calendar, Sparkles } from "lucide-react";
-import { Offering } from "@/lib/types";
+import { Offering, ServiceCategory } from "@/lib/types";
 import { SafeImage } from "@/components/ui/safe-image";
 
 interface FeaturedTherapiesProps {
   initialOfferings?: Offering[];
+  initialCategories?: ServiceCategory[];
 }
 
-export function FeaturedTherapies({ initialOfferings }: FeaturedTherapiesProps) {
+export function FeaturedTherapies({ initialOfferings, initialCategories }: FeaturedTherapiesProps) {
   const offerings = (initialOfferings || []).filter((o) => o.isPublished !== false);
   const [activeCategory, setActiveCategory] = useState<string>("all");
 
   const categoryCounts = React.useMemo(() => {
-    const counts = new Map<string, number>();
+    const countsByLower = new Map<string, { name: string; count: number }>();
     for (const item of offerings) {
-      const cat = (item.category || "Uncategorized").trim();
-      counts.set(cat, (counts.get(cat) || 0) + 1);
+      const cat = (item.category || "Uncategorized").trim() || "Uncategorized";
+      const key = cat.toLowerCase();
+      const prev = countsByLower.get(key);
+      if (prev) prev.count += 1;
+      else countsByLower.set(key, { name: cat, count: 1 });
     }
-    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
-  }, [offerings]);
+
+    const ordered: Array<{ name: string; count: number }> = [];
+    const used = new Set<string>();
+    for (const c of initialCategories || []) {
+      const key = c.name.trim().toLowerCase();
+      const entry = countsByLower.get(key);
+      if (entry && entry.count > 0 && !used.has(key)) {
+        ordered.push({ name: c.name, count: entry.count });
+        used.add(key);
+      }
+    }
+    for (const [key, entry] of countsByLower.entries()) {
+      if (!used.has(key) && entry.count > 0) {
+        ordered.push(entry);
+      }
+    }
+    return ordered;
+  }, [offerings, initialCategories]);
 
   const filteredOfferings =
     activeCategory === "all"
       ? offerings
-      : offerings.filter((item) => (item.category || "Uncategorized").trim() === activeCategory);
+      : offerings.filter(
+          (item) => (item.category || "Uncategorized").trim().toLowerCase() === activeCategory.trim().toLowerCase()
+        );
+
+  if (offerings.length === 0) {
+    return (
+      <section className="py-16 lg:py-24 bg-white border-b border-brand-gray">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
+          <h2 className="font-sora text-3xl font-bold text-brand-charcoal tracking-tight">
+            Our Services
+          </h2>
+          <p className="font-inter text-sm text-brand-secondary max-w-xl mx-auto">
+            No services are currently published. Please check back soon or book a general appointment directly with our Pondicherry desk.
+          </p>
+          <Link
+            href="/book"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-brand-orange hover:bg-brand-orangeHover text-white font-sora text-xs font-bold transition-all"
+          >
+            <span>Book an Appointment</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="py-16 lg:py-24 bg-white border-b border-brand-gray">

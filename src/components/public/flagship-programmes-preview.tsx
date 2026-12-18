@@ -3,44 +3,94 @@
 import React from "react";
 import Link from "next/link";
 import { SafeImage } from "@/components/ui/safe-image";
-import { Compass, Calendar, Users, MapPin, CheckCircle2, ArrowRight } from "lucide-react";
+import { Compass, CheckCircle2, ArrowRight } from "lucide-react";
 import { useDemoStore } from "@/lib/store";
-import type { Offering } from "@/lib/types";
+import type { Offering, SiteContent } from "@/lib/types";
+
+interface FlagshipProgrammesPreviewProps {
+  initialOfferings?: Offering[];
+  siteContent?: Partial<SiteContent>;
+}
 
 export function FlagshipProgrammesPreview({
   initialOfferings,
   siteContent,
-}: {
-  initialOfferings?: Offering[];
-  siteContent?: Record<string, any>;
-}) {
+}: FlagshipProgrammesPreviewProps) {
   const { offerings: storeOfferings } = useDemoStore();
+
   if (siteContent?.featuredServiceVisible === false) return null;
 
-  const source =
-    storeOfferings && storeOfferings.length > 0 ? storeOfferings : initialOfferings || [];
-  const published = source.filter((o) => o.isPublished !== false);
-  const selectedById = siteContent?.featuredServiceId
-    ? published.find((o) => o.id === siteContent.featuredServiceId)
+  const source = Array.isArray(initialOfferings) ? initialOfferings : storeOfferings;
+  const published = (source || []).filter((o) => o.isPublished !== false);
+
+  const configuredId = siteContent?.featuredServiceId?.trim();
+  // Never select an arbitrary service when a configured service is unavailable
+  const programme = configuredId
+    ? published.find((o) => o.id === configuredId || o.slug === configuredId)
     : undefined;
-  const programme =
-    selectedById ||
-    published.find((o) => String(o.category).toLowerCase().includes("retreat") || o.slug.includes("retreat"));
 
-  if (!programme && !siteContent?.featuredServiceHeading) return null;
+  if (!programme) return null;
 
-  const title = siteContent?.featuredServiceHeading || programme?.title || "";
-  const description =
-    siteContent?.featuredServiceDescription ||
-    programme?.shortDescription ||
-    programme?.fullDescription ||
-    "";
-  const durationLabel = programme?.durationMinutes
+  const badge = siteContent?.featuredServiceBadge !== undefined
+    ? siteContent.featuredServiceBadge
+    : "";
+  const title = siteContent?.featuredServiceHeading !== undefined
+    ? siteContent.featuredServiceHeading
+    : programme.title;
+  const description = siteContent?.featuredServiceDescription !== undefined
+    ? siteContent.featuredServiceDescription
+    : programme.shortDescription || programme.fullDescription || "";
+  const location = siteContent?.featuredServiceLocation !== undefined
+    ? siteContent.featuredServiceLocation
+    : programme.delivery === "online"
+    ? "Online Video Session"
+    : "";
+
+  const durationLabel = programme.durationMinutes
     ? `${programme.durationMinutes} mins`
-    : "Custom Schedule";
-  const imageUrl = siteContent?.featuredServiceImageUrl || programme?.imageUrl || "/images/methodology-eye-care.webp";
-  const detailHref = siteContent?.featuredServiceSecondaryLink || (programme ? `/therapies/${programme.slug}` : "/therapies");
-  const bookHref = siteContent?.featuredServicePrimaryLink || (programme ? `/book/${programme.slug}` : "/book");
+    : "";
+  const formatLabel =
+    programme.format === "group"
+      ? programme.maxCapacity && programme.maxCapacity > 1
+        ? `Group (Max ${programme.maxCapacity})`
+        : "Group Session"
+      : "1-on-1 Individual";
+
+  const imageUrl =
+    siteContent?.featuredServiceImageUrl !== undefined
+      ? siteContent.featuredServiceImageUrl
+      : programme.imageUrl || "";
+  const imageAlt =
+    siteContent?.featuredServiceImageAlt !== undefined && siteContent.featuredServiceImageAlt !== ""
+      ? siteContent.featuredServiceImageAlt
+      : title || programme.title;
+
+  // Preserve intentionally empty highlights array
+  const highlights: string[] = Array.isArray(siteContent?.featuredServiceHighlights)
+    ? siteContent.featuredServiceHighlights.map((h) => h.trim()).filter(Boolean)
+    : [];
+
+  const defaultDetailHref = `/therapies/${programme.slug}`;
+  const defaultBookHref = `/book/${programme.slug}`;
+
+  const primaryLabel =
+    siteContent?.featuredServicePrimaryLabel !== undefined
+      ? siteContent.featuredServicePrimaryLabel
+      : "View Service Details";
+  const primaryHref =
+    siteContent?.featuredServicePrimaryLink && siteContent.featuredServicePrimaryLink.trim() !== ""
+      ? siteContent.featuredServicePrimaryLink.trim()
+      : defaultDetailHref;
+
+  const secondaryLabel =
+    siteContent?.featuredServiceSecondaryLabel !== undefined
+      ? siteContent.featuredServiceSecondaryLabel
+      : "Book Appointment";
+  const secondaryHref =
+    siteContent?.featuredServiceSecondaryLink && siteContent.featuredServiceSecondaryLink.trim() !== ""
+      ? siteContent.featuredServiceSecondaryLink.trim()
+      : defaultBookHref;
+
   return (
     <section className="py-16 lg:py-24 bg-brand-deep text-white relative overflow-hidden border-b border-brand-gray/10">
       {/* Background glow decoration */}
@@ -49,113 +99,112 @@ export function FlagshipProgrammesPreview({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-          {/* Left Column: Programme Information */}
+          {/* Left Column: Featured Service Information */}
           <div className="lg:col-span-6 space-y-6 text-left">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-brand-orange text-xs font-sora font-bold uppercase tracking-wider">
-              <Compass className="w-3.5 h-3.5" />
-              <span>Flagship Residential Immersion</span>
-            </div>
-
-            <h2 className="font-sora text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-tight">
-              {title}
-            </h2>
-
-            <p className="font-inter text-sm sm:text-base text-white/80 leading-relaxed">
-              {description}
-            </p>
-
-            {/* Key Program Facts */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2">
-              <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15">
-                <span className="text-[10px] font-inter uppercase tracking-wider text-white/60 block font-semibold">
-                  Duration
-                </span>
-                <span className="font-sora text-sm font-bold text-white block mt-0.5">
-                  {durationLabel}
-                </span>
+            {badge.trim() && (
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-brand-orange text-xs font-sora font-bold uppercase tracking-wider">
+                <Compass className="w-3.5 h-3.5" />
+                <span>{badge}</span>
               </div>
+            )}
+
+            {title.trim() && (
+              <h2 className="font-sora text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-tight">
+                {title}
+              </h2>
+            )}
+
+            {description.trim() && (
+              <p className="font-inter text-sm sm:text-base text-white/80 leading-relaxed">
+                {description}
+              </p>
+            )}
+
+            {/* Key Derived Facts */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2">
+              {durationLabel && (
+                <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15">
+                  <span className="text-[10px] font-inter uppercase tracking-wider text-white/60 block font-semibold">
+                    Duration
+                  </span>
+                  <span className="font-sora text-sm font-bold text-white block mt-0.5">
+                    {durationLabel}
+                  </span>
+                </div>
+              )}
 
               <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15">
                 <span className="text-[10px] font-inter uppercase tracking-wider text-white/60 block font-semibold">
                   Format
                 </span>
                 <span className="font-sora text-sm font-bold text-white block mt-0.5">
-                  Small Cohort (12 Max)
+                  {formatLabel}
                 </span>
               </div>
 
-              <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15">
-                <span className="text-[10px] font-inter uppercase tracking-wider text-white/60 block font-semibold">
-                  Location
-                </span>
-                <span className="font-sora text-sm font-bold text-white block mt-0.5">
-                  Pondicherry, India
-                </span>
-              </div>
+              {location.trim() && (
+                <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15">
+                  <span className="text-[10px] font-inter uppercase tracking-wider text-white/60 block font-semibold">
+                    Location
+                  </span>
+                  <span className="font-sora text-sm font-bold text-white block mt-0.5">
+                    {location}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Inclusions checklist */}
-            <div className="space-y-2 pt-2">
-              <div className="flex items-center gap-2 text-xs font-inter text-white/90">
-                <CheckCircle2 className="w-4 h-4 text-brand-orange shrink-0" />
-                <span>Daily personalized vision training & progressive palming</span>
+            {/* Editable Highlights */}
+            {highlights.length > 0 && (
+              <div className="space-y-2 pt-2">
+                {highlights.map((item, idx) => (
+                  <div key={`${item}-${idx}`} className="flex items-center gap-2 text-xs font-inter text-white/90">
+                    <CheckCircle2 className="w-4 h-4 text-brand-orange shrink-0" />
+                    <span>{item}</span>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center gap-2 text-xs font-inter text-white/90">
-                <CheckCircle2 className="w-4 h-4 text-brand-orange shrink-0" />
-                <span>Complete organic sattvic meals and forest campus stay</span>
-              </div>
-              <div className="flex items-center gap-2 text-xs font-inter text-white/90">
-                <CheckCircle2 className="w-4 h-4 text-brand-orange shrink-0" />
-                <span>Personalized lifelong home eye gym blueprint and chart kit</span>
-              </div>
-            </div>
+            )}
 
             {/* CTA Buttons */}
-            <div className="pt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
-              <Link
-                href="/therapies/retreat-holistic-vision-awakening"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-brand-orange hover:bg-brand-orangeHover text-white font-sora text-xs font-bold tracking-wide shadow-orange-glow transition-all duration-200 text-center"
-              >
-                <span>View Full Itinerary & Dates</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/book/retreat-holistic-vision-awakening"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/25 font-sora text-xs font-bold transition-all text-center"
-              >
-                <span>Reserve Retreat Seat</span>
-              </Link>
-            </div>
+            {(primaryLabel.trim() || secondaryLabel.trim()) && (
+              <div className="pt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
+                {primaryLabel.trim() && (
+                  <Link
+                    href={primaryHref}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-brand-orange hover:bg-brand-orangeHover text-white font-sora text-xs font-bold tracking-wide shadow-orange-glow transition-all duration-200 text-center"
+                  >
+                    <span>{primaryLabel}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                )}
+                {secondaryLabel.trim() && (
+                  <Link
+                    href={secondaryHref}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/25 font-sora text-xs font-bold transition-all text-center"
+                  >
+                    <span>{secondaryLabel}</span>
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Right Column: Panoramic Retreat Photography */}
+          {/* Right Column: Dynamic Service Image */}
           <div className="lg:col-span-6 relative">
-            <div className="relative mx-auto max-w-lg lg:max-w-none">
-              <div className="aspect-[4/3] rounded-3xl overflow-hidden shadow-2xl border-4 border-white/20 bg-brand-purple">
-                <SafeImage
-                  src="https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1400&q=80"
-                  alt="Pondicherry Residential Eye Camp Retreat"
-                  fallbackLabel="7-Day Residential Eye Camp"
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                />
-              </div>
-
-              {/* Floating Cohort Badge */}
-              <div className="absolute -bottom-5 -left-4 sm:left-4 bg-white text-brand-charcoal p-4 rounded-2xl shadow-elevated border border-brand-gray flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-brand-purple/10 flex items-center justify-center text-brand-purple">
-                  <Calendar className="w-5 h-5 stroke-[2.2]" />
-                </div>
-                <div>
-                  <span className="text-xs font-sora font-bold text-brand-deep block">
-                    Upcoming Cohort
-                  </span>
-                  <span className="text-[11px] font-inter text-brand-secondary block">
-                    Dec 5 – Dec 11, 2026 • 4 Seats Left
-                  </span>
+            {imageUrl.trim() && (
+              <div className="relative mx-auto max-w-lg lg:max-w-none">
+                <div className="aspect-[4/3] rounded-3xl overflow-hidden shadow-2xl border-4 border-white/20 bg-brand-purple">
+                  <SafeImage
+                    src={imageUrl}
+                    alt={imageAlt}
+                    fallbackLabel={title || programme.title}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
                 </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
