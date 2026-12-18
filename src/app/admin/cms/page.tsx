@@ -9,6 +9,10 @@ import {
   EyeCareClarityCmsEditor,
 } from "@/components/admin/homepage-cms-sections";
 import {
+  FEATURED_SERVICE_KEYS,
+  PERSPECTIVE_KEYS,
+} from "@/lib/constants/homepage-defaults";
+import {
   Edit2,
   Plus,
   BookOpen,
@@ -49,6 +53,7 @@ export default function AdminCmsPage() {
 
   // Site Content State
   const [siteContent, setSiteContent] = useState<SiteContent | null>(null);
+  const [publishedSiteContent, setPublishedSiteContent] = useState<SiteContent | null>(null);
   const [revisions, setRevisions] = useState<CmsRevision[]>([]);
   const [contentLoading, setContentLoading] = useState(true);
   const [savingContent, setSavingContent] = useState(false);
@@ -105,6 +110,7 @@ export default function AdminCmsPage() {
           content.heroCarouselSlides = DEFAULT_HERO_CAROUSEL_SLIDES;
         }
         setSiteContent(content);
+        setPublishedSiteContent(content);
         setRevisions(data.revisions || []);
       }
     } finally {
@@ -164,7 +170,10 @@ export default function AdminCmsPage() {
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
-        if (data.content) setSiteContent(data.content);
+        if (data.content) {
+          setSiteContent(data.content);
+          setPublishedSiteContent(data.content);
+        }
         await fetch("/api/admin/drafts?entityType=cms_site&entityId=site_content", { method: "DELETE" }).catch(() => {});
         setCmsDraft(null);
         showToast("Homepage and CMS settings saved to MySQL!");
@@ -174,6 +183,48 @@ export default function AdminCmsPage() {
       }
     } catch {
       alert("Network error saving site content");
+    } finally {
+      setSavingContent(false);
+    }
+  };
+
+  const handlePublishSection = async (keys: Array<keyof SiteContent>, label: string) => {
+    if (!siteContent) return;
+    setSavingContent(true);
+    try {
+      const base = publishedSiteContent || siteContent;
+      const scopedPayload: Record<string, unknown> = {
+        ...base,
+        expectedUpdatedAt: base.updatedAt,
+      };
+      for (const key of keys) {
+        scopedPayload[key as string] = siteContent[key];
+      }
+
+      const res = await fetch("/api/admin/cms", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(scopedPayload),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data.content) {
+        const saved = data.content as SiteContent;
+        setPublishedSiteContent(saved);
+        // Preserve any unsaved local edits in OTHER sections while syncing published keys + updatedAt
+        setSiteContent((prev) => {
+          if (!prev) return saved;
+          const next: Record<string, unknown> = { ...prev, updatedAt: saved.updatedAt };
+          for (const key of keys) {
+            next[key as string] = saved[key];
+          }
+          return next as unknown as SiteContent;
+        });
+        showToast(`${label} published! Unsaved edits in other sections were kept local.`);
+      } else {
+        alert(data?.error || `Error publishing ${label}`);
+      }
+    } catch {
+      alert(`Network error publishing ${label}`);
     } finally {
       setSavingContent(false);
     }
@@ -970,7 +1021,7 @@ export default function AdminCmsPage() {
                 savingContent={savingContent}
                 savingDraft={savingDraft}
                 onSaveDraft={handleSaveCmsDraft}
-                onPublish={() => handleSaveSiteContent()}
+                onPublish={() => handlePublishSection(FEATURED_SERVICE_KEYS, "Featured Service")}
                 showToast={showToast}
               />
 
@@ -981,7 +1032,7 @@ export default function AdminCmsPage() {
                 savingContent={savingContent}
                 savingDraft={savingDraft}
                 onSaveDraft={handleSaveCmsDraft}
-                onPublish={() => handleSaveSiteContent()}
+                onPublish={() => handlePublishSection(PERSPECTIVE_KEYS, "Eye Care & Clarity")}
                 showToast={showToast}
               />
             </div>

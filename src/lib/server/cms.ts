@@ -30,6 +30,7 @@ import {
 import { isMySQLConfigured, query, execute } from "./mysql";
 import { initMySQLSchema } from "./mysql-schema";
 import { isTestMode } from "./storage-engine";
+import { DEFAULT_PERSPECTIVE_CONTENT } from "@/lib/constants/homepage-defaults";
 import * as db from "./mysql-db";
 
 export const UNCATEGORIZED_CATEGORY_ID = "cat-uncategorized";
@@ -245,6 +246,7 @@ const DEFAULT_SITE_CONTENT: SiteContent = {
   physicalAddress: "Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.",
   whatsappLink: "",
   openingHours: "Monday - Saturday: 10:30 AM - 8:30 PM IST (Closed Sundays)",
+  ...DEFAULT_PERSPECTIVE_CONTENT,
   updatedAt: new Date().toISOString(),
 };
 

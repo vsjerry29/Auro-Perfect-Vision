@@ -823,6 +823,87 @@ export async function initMySQLSchema(): Promise<{ success: boolean; tablesCreat
           changed = true;
         }
 
+        // One-time non-destructive migration: populate missing homepage CMS editor fields ONLY.
+        // Never overwrite intentionally empty strings (""), empty arrays ([]), false, or client-edited content.
+        const { DEFAULT_PERSPECTIVE_CONTENT } = await import("../constants/homepage-defaults");
+        const setIfMissing = (key: string, value: unknown) => {
+          if (!Object.prototype.hasOwnProperty.call(current, key) || current[key] === undefined) {
+            current[key] = value;
+            changed = true;
+          }
+        };
+
+        setIfMissing("perspectiveVisible", DEFAULT_PERSPECTIVE_CONTENT.perspectiveVisible);
+        setIfMissing("perspectiveBadge", DEFAULT_PERSPECTIVE_CONTENT.perspectiveBadge);
+        setIfMissing("perspectiveHeading", DEFAULT_PERSPECTIVE_CONTENT.perspectiveHeading);
+        setIfMissing("perspectiveDescription", DEFAULT_PERSPECTIVE_CONTENT.perspectiveDescription);
+        setIfMissing("perspectiveImageUrl", DEFAULT_PERSPECTIVE_CONTENT.perspectiveImageUrl);
+        setIfMissing("perspectiveImageAlt", DEFAULT_PERSPECTIVE_CONTENT.perspectiveImageAlt);
+        setIfMissing(
+          "perspectiveFeatures",
+          DEFAULT_PERSPECTIVE_CONTENT.perspectiveFeatures?.map((f) => ({ ...f })) ?? []
+        );
+        setIfMissing("perspectiveCtaText", DEFAULT_PERSPECTIVE_CONTENT.perspectiveCtaText);
+        setIfMissing("perspectiveCtaLink", DEFAULT_PERSPECTIVE_CONTENT.perspectiveCtaLink);
+
+        // Featured Service: only derive missing defaults from an actual published MySQL offering.
+        // Never invent fake retreat dates, seat counts, or arbitrary URLs.
+        const needsFeaturedSeed =
+          !Object.prototype.hasOwnProperty.call(current, "featuredServiceId") ||
+          !Object.prototype.hasOwnProperty.call(current, "featuredServiceHeading") ||
+          !Object.prototype.hasOwnProperty.call(current, "featuredServiceVisible");
+
+        if (needsFeaturedSeed) {
+          let chosen: any = null;
+          try {
+            const pubRows = await query<any>(
+              `SELECT id, slug, title, short_description, full_description, delivery, image_url, what_to_expect, is_flagship_programme
+               FROM offerings
+               WHERE is_published = 1
+               ORDER BY is_flagship_programme DESC, featured DESC
+               LIMIT 1`
+            );
+            if (pubRows && pubRows.length > 0) chosen = pubRows[0];
+          } catch {
+            // offerings table may not be populated yet
+          }
+
+          setIfMissing("featuredServiceVisible", Boolean(chosen));
+          setIfMissing("featuredServiceId", chosen?.id || "");
+          setIfMissing("featuredServiceBadge", chosen ? (chosen.is_flagship_programme ? "Featured Programme" : "Featured Service") : "");
+          setIfMissing("featuredServiceHeading", chosen?.title || "");
+          setIfMissing(
+            "featuredServiceDescription",
+            chosen?.short_description || chosen?.full_description || ""
+          );
+          setIfMissing("featuredServiceImageUrl", chosen?.image_url || "");
+          setIfMissing("featuredServiceImageAlt", chosen?.title || "");
+          setIfMissing(
+            "featuredServiceLocation",
+            chosen ? (chosen.delivery === "online" ? "Online Video Session" : "Pondicherry, India") : ""
+          );
+
+          let derivedHighlights: string[] = [];
+          if (chosen?.what_to_expect) {
+            try {
+              const parsed =
+                typeof chosen.what_to_expect === "string"
+                  ? JSON.parse(chosen.what_to_expect)
+                  : chosen.what_to_expect;
+              if (Array.isArray(parsed)) {
+                derivedHighlights = parsed.map((item) => String(item).trim()).filter(Boolean).slice(0, 4);
+              }
+            } catch {
+              derivedHighlights = [];
+            }
+          }
+          setIfMissing("featuredServiceHighlights", derivedHighlights);
+          setIfMissing("featuredServicePrimaryLabel", chosen ? "View Service Details" : "");
+          setIfMissing("featuredServicePrimaryLink", chosen ? `/therapies/${chosen.slug}` : "");
+          setIfMissing("featuredServiceSecondaryLabel", chosen ? "Book Appointment" : "");
+          setIfMissing("featuredServiceSecondaryLink", chosen ? `/book/${chosen.slug}` : "");
+        }
+
         if (changed) {
           await execute("UPDATE site_content SET content = ?, updated_at = NOW() WHERE id = 'global_settings'", [
             JSON.stringify(current),

@@ -44,6 +44,16 @@ export function MethodologyPerspective({ siteContent }: { siteContent?: Partial<
       ? siteContent.perspectiveCtaLink
       : "/about";
 
+  const hasVisibleContent = Boolean(
+    badge.trim() ||
+      heading.trim() ||
+      description.trim() ||
+      imageUrl.trim() ||
+      ctaText.trim() ||
+      features.length > 0
+  );
+  if (!hasVisibleContent) return null;
+
   return (
     <section className="py-16 lg:py-24 bg-brand-lavender/50 border-b border-brand-gray">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

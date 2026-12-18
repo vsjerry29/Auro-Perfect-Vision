@@ -63,6 +63,14 @@ export function FeaturedServiceCmsEditor({
     ? publishedOfferings.find((o) => o.id === siteContent.featuredServiceId)
     : undefined;
   const isVisible = siteContent.featuredServiceVisible !== false;
+  const actuallyVisible = isVisible && Boolean(selectedService);
+  const visibilityBadgeLabel = actuallyVisible
+    ? "Visible on Homepage"
+    : !isVisible
+    ? "Hidden (Disabled)"
+    : !siteContent.featuredServiceId
+    ? "Hidden (No Service Selected)"
+    : "Hidden (Service Unavailable)";
   const highlights = Array.isArray(siteContent.featuredServiceHighlights)
     ? siteContent.featuredServiceHighlights
     : [];
@@ -147,8 +155,8 @@ export function FeaturedServiceCmsEditor({
         <div>
           <div className="flex items-center gap-2">
             <h3 className="font-serif text-lg font-medium text-ink">Featured Service</h3>
-            <Badge variant={isVisible ? "success" : "warning"} className="text-[10px]">
-              {isVisible ? "Visible on Homepage" : "Hidden"}
+            <Badge variant={actuallyVisible ? "success" : "warning"} className="text-[10px]">
+              {visibilityBadgeLabel}
             </Badge>
           </div>
           <p className="text-xs text-ink-muted mt-1">
@@ -551,6 +559,20 @@ export function EyeCareClarityCmsEditor({
   const features: PerspectiveFeature[] = Array.isArray(siteContent.perspectiveFeatures)
     ? siteContent.perspectiveFeatures
     : [];
+  const hasVisibleContent = Boolean(
+    (siteContent.perspectiveBadge || "").trim() ||
+      (siteContent.perspectiveHeading || "").trim() ||
+      (siteContent.perspectiveDescription || "").trim() ||
+      (siteContent.perspectiveImageUrl || "").trim() ||
+      (siteContent.perspectiveCtaText || "").trim() ||
+      features.some((f) => f && (f.title.trim() || f.description.trim()))
+  );
+  const actuallyVisible = isVisible && hasVisibleContent;
+  const visibilityBadgeLabel = actuallyVisible
+    ? "Visible on Homepage"
+    : !isVisible
+    ? "Hidden (Disabled)"
+    : "Hidden (Empty)";
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -611,8 +633,8 @@ export function EyeCareClarityCmsEditor({
         <div>
           <div className="flex items-center gap-2">
             <h3 className="font-serif text-lg font-medium text-ink">Eye Care &amp; Clarity</h3>
-            <Badge variant={isVisible ? "success" : "warning"} className="text-[10px]">
-              {isVisible ? "Visible on Homepage" : "Hidden"}
+            <Badge variant={actuallyVisible ? "success" : "warning"} className="text-[10px]">
+              {visibilityBadgeLabel}
             </Badge>
           </div>
           <p className="text-xs text-ink-muted mt-1">
