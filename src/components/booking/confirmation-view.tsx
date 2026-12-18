@@ -231,14 +231,7 @@ export function ConfirmationView({ booking }: ConfirmationViewProps) {
       </div>
 
       {/* Action Footer */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-brand-gray/80">
-        <Link
-          href={`/booking/${booking.bookingReference}`}
-          className="py-3 px-5 rounded-2xl bg-white border border-brand-gray hover:bg-[#FAF9FC] text-brand-charcoal font-sora font-semibold text-xs flex items-center gap-2 shadow-sm transition-colors"
-        >
-          <span>Shareable Tracking Link</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </Link>
+      <div className="flex flex-col sm:flex-row items-center justify-end gap-4 pt-4 border-t border-brand-gray/80">
         <Link
           href="/therapies"
           className="py-3.5 px-6 rounded-2xl bg-brand-orange hover:bg-brand-orangeHover text-white font-sora font-bold text-xs flex items-center gap-2 shadow-md hover:shadow-lg transition-all"

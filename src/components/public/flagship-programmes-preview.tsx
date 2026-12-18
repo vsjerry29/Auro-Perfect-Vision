@@ -4,8 +4,29 @@ import React from "react";
 import Link from "next/link";
 import { SafeImage } from "@/components/ui/safe-image";
 import { Compass, Calendar, Users, MapPin, CheckCircle2, ArrowRight } from "lucide-react";
+import { useDemoStore } from "@/lib/store";
+import type { Offering } from "@/lib/types";
 
-export function FlagshipProgrammesPreview() {
+export function FlagshipProgrammesPreview({ initialOfferings }: { initialOfferings?: Offering[] }) {
+  const { offerings: storeOfferings } = useDemoStore();
+  const source =
+    storeOfferings && storeOfferings.length > 0 ? storeOfferings : initialOfferings || [];
+  const published = source.filter((o) => o.isPublished !== false);
+  const programme =
+    published.find((o) => String(o.category).toLowerCase().includes("retreat") || o.slug.includes("retreat")) ||
+    published[0];
+
+  const title = programme?.title || "Integral Vision Immersion Programme";
+  const description =
+    programme?.shortDescription ||
+    programme?.fullDescription ||
+    "Experience a structured, practitioner-guided vision care programme in Pondicherry combining Bates methodology, ocular relaxation, and holistic eye wellness.";
+  const durationLabel = programme?.durationMinutes
+    ? `${programme.durationMinutes} mins`
+    : "Custom Schedule";
+  const imageUrl = programme?.imageUrl || "/images/methodology-eye-care.webp";
+  const detailHref = programme ? `/therapies/${programme.slug}` : "/therapies";
+  const bookHref = programme ? `/book/${programme.slug}` : "/book";
   return (
     <section className="py-16 lg:py-24 bg-brand-deep text-white relative overflow-hidden border-b border-brand-gray/10">
       {/* Background glow decoration */}
@@ -22,11 +43,11 @@ export function FlagshipProgrammesPreview() {
             </div>
 
             <h2 className="font-sora text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-tight">
-              7-Day Residential Vision Awakening Camp
+              {title}
             </h2>
 
             <p className="font-inter text-sm sm:text-base text-white/80 leading-relaxed">
-              Step away from screen glare and urban stress in historic Pondicherry. A comprehensive 7-day experiential retreat combining daily Bates methodology, nutritional eye hygiene, sunning, and deep ocular stillness.
+              {description}
             </p>
 
             {/* Key Program Facts */}
@@ -36,7 +57,7 @@ export function FlagshipProgrammesPreview() {
                   Duration
                 </span>
                 <span className="font-sora text-sm font-bold text-white block mt-0.5">
-                  7 Days / 6 Nights
+                  {durationLabel}
                 </span>
               </div>
 

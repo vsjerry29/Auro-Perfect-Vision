@@ -432,8 +432,7 @@ export function renderBookingConfirmationEmail(data: {
     }
 
     <p style="font-size: 13px;">
-      <strong>Centre Location:</strong> Auro Perfect Vision (APV), Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.<br>
-      Please arrive 10 minutes before your scheduled start time. Wear comfortable clothing suitable for relaxation and vision care.
+      <strong>Centre Location:</strong> Auro Perfect Vision (APV), Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.
     </p>
   `;
 
@@ -1296,8 +1295,7 @@ export function renderBookingApprovedEmail(data: BookingApprovedEmailData): {
     </div>
 
     <p style="font-size: 13px; color: #2C2621; line-height: 1.6;">
-      <strong>Centre Location:</strong> Auro Perfect Vision (APV), Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.<br>
-      Please arrive 10 minutes prior to your scheduled session. If you wear contact lenses, we recommend removing them before eye-relaxation therapies.
+      <strong>Centre Location:</strong> Auro Perfect Vision (APV), Tresor Nursing Home, 9, St Louis St, White Town, Puducherry – 605001, India.
     </p>
   `;
 

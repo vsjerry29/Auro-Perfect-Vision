@@ -6,8 +6,6 @@ import { FeaturedTherapies } from "@/components/public/featured-therapies";
 import { MethodologyPerspective } from "@/components/public/methodology-perspective";
 import { TeamPreview } from "@/components/public/team-preview";
 import { FlagshipProgrammesPreview } from "@/components/public/flagship-programmes-preview";
-import { HowItWorks } from "@/components/public/how-it-works";
-import { WhatToExpect } from "@/components/public/what-to-expect";
 import { VisitCentre } from "@/components/public/visit-centre";
 import { ArticlesPreview } from "@/components/public/articles-preview";
 import { FinalCtaBanner } from "@/components/public/final-cta-banner";
@@ -34,7 +32,7 @@ export default async function HomePage() {
       <Hero siteContent={siteContent} />
 
       {/* 2. Quick Therapy Discovery Rail (Lenskart-style circular photo categories) */}
-      <TherapyCategories />
+      <TherapyCategories initialOfferings={offerings} />
 
       {/* 3. Why Choose Us */}
       <WhyChooseUs />
@@ -43,21 +41,15 @@ export default async function HomePage() {
       <FeaturedTherapies initialOfferings={offerings} />
 
       {/* 5. A Different Perspective (Integrative Vision Therapy Methodology) */}
-      <MethodologyPerspective />
+      <MethodologyPerspective siteContent={siteContent} />
 
       {/* 6. Meet Our Specialists */}
       <TeamPreview initialTherapists={therapists} />
 
-      {/* 7. Flagship Immersive Retreats */}
-      <FlagshipProgrammesPreview />
+      {/* 7. Flagship Programmes */}
+      <FlagshipProgrammesPreview initialOfferings={offerings} />
 
-      {/* 8. How Booking Works */}
-      <HowItWorks />
-
-      {/* 9. What to Expect (Transparent Patient Journey) */}
-      <WhatToExpect />
-
-      {/* 10. Visit Our Centre in Pondicherry */}
+      {/* 8. Visit Our Centre in Pondicherry */}
       <VisitCentre siteContent={siteContent} />
 
       {/* 11. Educational Eye-Care Journal */}

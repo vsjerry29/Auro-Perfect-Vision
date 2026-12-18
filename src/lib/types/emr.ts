@@ -100,6 +100,12 @@ export interface VisionAssessment {
   assessmentDate: string;
   therapistId: string;
   therapistName: string;
+  chiefComplaint?: string;
+  clinicalHistory?: string;
+  refractivePowerRE?: string;
+  refractivePowerLE?: string;
+  pgpRE?: string;
+  pgpLE?: string;
   visualAcuity: {
     odUncorrected?: string; // Right eye e.g. "6/18" or "20/60"
     odCorrected?: string;   // e.g. "6/6" or "20/20"
