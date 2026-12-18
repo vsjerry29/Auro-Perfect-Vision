@@ -161,6 +161,15 @@ export interface PaymentTransaction {
   updatedAt: string;
 }
 
+export interface ServiceCategory {
+  id: string;
+  name: string;
+  slug: string;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface InvoiceLineItem {
   id: string;
   description: string;

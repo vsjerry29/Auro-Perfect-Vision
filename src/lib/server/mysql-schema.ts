@@ -670,6 +670,17 @@ export const MYSQL_SCHEMA_STATEMENTS = [
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_turnstile_created (created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+
+  // 36. SERVICE CATEGORIES (Admin-Managed Service Categories)
+  `CREATE TABLE IF NOT EXISTS service_categories (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(128) UNIQUE NOT NULL,
+    slug VARCHAR(128) UNIQUE NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_service_categories_order (sort_order)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 ];
 
 let schemaInitialized = false;
