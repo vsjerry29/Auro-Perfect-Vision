@@ -91,8 +91,33 @@ export default function AdminOfferingsPage() {
     setToastMessage(`Category renamed to "${name}".`);
   };
 
+  const handleMoveCategory = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= categories.length) return;
+    const next = [...categories];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    setCategories(next);
+    const res = await fetch("/api/admin/offerings/categories", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderedIds: next.map((c) => c.id) }),
+    });
+    if (!res.ok) {
+      await fetchCategories();
+      return;
+    }
+    setToastMessage("Category order updated.");
+  };
+
   const handleDeleteCategory = async (cat: ServiceCategory) => {
-    if (!confirm(`Delete category "${cat.name}"? Any assigned services will be moved to "Uncategorized".`)) return;
+    const assignedCount = offerings.filter((o) => o.category === cat.name).length;
+    if (
+      !confirm(
+        `Delete category "${cat.name}"? ${assignedCount > 0 ? `${assignedCount} assigned service(s) will be moved to "Uncategorized".` : "No services are currently assigned."}`
+      )
+    )
+      return;
     const res = await fetch(
       `/api/admin/offerings/categories?id=${encodeURIComponent(cat.id)}&reassignTo=Uncategorized`,
       { method: "DELETE" }
@@ -969,7 +994,9 @@ export default function AdminOfferingsPage() {
               {categories.length === 0 ? (
                 <p className="text-ink-muted py-4 text-center">No categories yet. Add one above.</p>
               ) : (
-                categories.map((cat) => (
+                categories.map((cat, idx) => {
+                  const count = offerings.filter((o) => o.category === cat.name).length;
+                  return (
                   <div
                     key={cat.id}
                     className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-ink-border bg-white"
@@ -1001,8 +1028,33 @@ export default function AdminOfferingsPage() {
                       </div>
                     ) : (
                       <>
-                        <span className="font-semibold text-ink">{cat.name}</span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-ink">{cat.name}</span>
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-canvas-light text-ink-muted border border-ink-border">
+                            {count} {count === 1 ? "service" : "services"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveCategory(idx, -1)}
+                            title="Move up"
+                          >
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            disabled={idx === categories.length - 1}
+                            onClick={() => handleMoveCategory(idx, 1)}
+                            title="Move down"
+                          >
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          </Button>
                           <Button
                             variant="outline"
                             size="sm"
@@ -1027,7 +1079,8 @@ export default function AdminOfferingsPage() {
                       </>
                     )}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
             <p className="text-[11px] text-ink-muted">
