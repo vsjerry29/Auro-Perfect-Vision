@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Offering, Therapist, OfferingCategory, OfferingFormat, OfferingDelivery } from "@/lib/types";
+import { Offering, Therapist, OfferingCategory, OfferingFormat, OfferingDelivery, ServiceCategory } from "@/lib/types";
 import { formatCurrency } from "@/lib/utils";
 import { SafeImage } from "@/components/ui/safe-image";
 import {
@@ -31,7 +31,80 @@ import { Dialog } from "@/components/ui/dialog";
 export default function AdminOfferingsPage() {
   const [offerings, setOfferings] = useState<Offering[]>([]);
   const [therapists, setTherapists] = useState<Therapist[]>([]);
+  const [categories, setCategories] = useState<ServiceCategory[]>([]);
+  const [categoriesModalOpen, setCategoriesModalOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [renamingCategoryId, setRenamingCategoryId] = useState<string | null>(null);
+  const [renamingCategoryName, setRenamingCategoryName] = useState("");
   const [loading, setLoading] = useState(true);
+
+  const fetchCategories = async () => {
+    try {
+      const res = await fetch("/api/admin/offerings/categories");
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.categories)) {
+        setCategories(data.categories);
+      }
+    } catch {
+      // Safe fallback
+    }
+  };
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
+
+  const handleAddCategory = async () => {
+    const name = newCategoryName.trim();
+    if (!name) return;
+    const res = await fetch("/api/admin/offerings/categories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || "Failed to add category");
+      return;
+    }
+    setNewCategoryName("");
+    await fetchCategories();
+    setToastMessage(`Category "${name}" added.`);
+  };
+
+  const handleRenameCategory = async (id: string) => {
+    const name = renamingCategoryName.trim();
+    if (!name) return;
+    const res = await fetch("/api/admin/offerings/categories", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, name }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || "Failed to rename category");
+      return;
+    }
+    setRenamingCategoryId(null);
+    setRenamingCategoryName("");
+    await fetchCategories();
+    setToastMessage(`Category renamed to "${name}".`);
+  };
+
+  const handleDeleteCategory = async (cat: ServiceCategory) => {
+    if (!confirm(`Delete category "${cat.name}"? Any assigned services will be moved to "Uncategorized".`)) return;
+    const res = await fetch(
+      `/api/admin/offerings/categories?id=${encodeURIComponent(cat.id)}&reassignTo=Uncategorized`,
+      { method: "DELETE" }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || "Failed to delete category");
+      return;
+    }
+    await fetchCategories();
+    setToastMessage(`Category "${cat.name}" deleted (${data.affectedCount || 0} services moved to Uncategorized).`);
+  };
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -339,15 +412,25 @@ export default function AdminOfferingsPage() {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="md"
-          onClick={handleOpenCreate}
-          className="gap-2 text-xs font-semibold shadow-subtle shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>+ Add New Therapy</span>
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="md"
+            onClick={() => setCategoriesModalOpen(true)}
+            className="gap-2 text-xs font-semibold"
+          >
+            <span>Manage Categories</span>
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={handleOpenCreate}
+            className="gap-2 text-xs font-semibold shadow-subtle"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Add New Therapy</span>
+          </Button>
+        </div>
       </div>
 
       {/* Search and Filters Bar */}
@@ -728,11 +811,14 @@ export default function AdminOfferingsPage() {
                         onChange={(e) => setCategory(e.target.value as OfferingCategory)}
                         className="w-full px-3 py-1.5 rounded-lg border border-ink-border bg-white text-ink text-xs"
                       >
-                        <option value="eye-yoga">Eye Yoga</option>
-                        <option value="stress-relief">Vision Stress Relief</option>
-                        <option value="specialized-therapy">Specialized Vision Therapy</option>
-                        <option value="vision-skills">Visual Skill Enhancement</option>
-                        <option value="programmes">Flagship Programme</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.name}>
+                            {cat.name}
+                          </option>
+                        ))}
+                        {category && !categories.some((c) => c.name === category) && (
+                          <option value={category}>{category}</option>
+                        )}
                       </select>
                     </div>
 
@@ -849,6 +935,104 @@ export default function AdminOfferingsPage() {
                 </Button>
               </div>
             </div>
+          </div>
+        </Dialog>
+      )}
+
+      {categoriesModalOpen && (
+        <Dialog
+          open={categoriesModalOpen}
+          onClose={() => setCategoriesModalOpen(false)}
+          title="Manage Service Categories"
+        >
+          <div className="space-y-4 text-xs">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="New category name..."
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddCategory();
+                  }
+                }}
+                className="flex-1 px-3 py-2 rounded-lg border border-ink-border bg-white text-ink"
+              />
+              <Button variant="primary" size="sm" type="button" onClick={handleAddCategory}>
+                Add
+              </Button>
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {categories.length === 0 ? (
+                <p className="text-ink-muted py-4 text-center">No categories yet. Add one above.</p>
+              ) : (
+                categories.map((cat) => (
+                  <div
+                    key={cat.id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-ink-border bg-white"
+                  >
+                    {renamingCategoryId === cat.id ? (
+                      <div className="flex-1 flex gap-2">
+                        <input
+                          type="text"
+                          value={renamingCategoryName}
+                          onChange={(e) => setRenamingCategoryName(e.target.value)}
+                          className="flex-1 px-2 py-1 rounded border border-ink-border text-xs"
+                        />
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          type="button"
+                          onClick={() => handleRenameCategory(cat.id)}
+                        >
+                          Save
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          onClick={() => setRenamingCategoryId(null)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-ink">{cat.name}</span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => {
+                              setRenamingCategoryId(cat.id);
+                              setRenamingCategoryName(cat.name);
+                            }}
+                          >
+                            Rename
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => handleDeleteCategory(cat)}
+                            className="text-red-600 border-red-200 hover:bg-red-50"
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              Deleting a category automatically moves its assigned services to &ldquo;Uncategorized&rdquo; without deleting any services.
+            </p>
           </div>
         </Dialog>
       )}
